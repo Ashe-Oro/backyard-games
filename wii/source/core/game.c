@@ -67,7 +67,7 @@ Lie game_lie(const Game *g) {
 }
 bool game_menu_screen(const Game *g) { return g->ui != UI_NONE; }
 int game_last_shot_percent(const Game *g) {
-    return (int)lround(100 * clampd(g->last_shot_power / SWING_POWER_CAP, 0, 1));
+    return swing_power_percent(g->last_shot_power);
 }
 
 /* ---------------- menus ---------------- */
@@ -209,6 +209,8 @@ static void sync_input_slot(Game *g, int t) {
 static void show_menu(Game *g) {
     timers_clear(g); g->active = -1; g->nbefore = 0; g->paused = false;
     g->phase = PH_MENU; g->career_match = false; g->resume_pending = false;
+    g->connect_prompt = false;
+    if (g->input) input_start_match(g->input);
     clear_bags(g);
     g->last_shot = false; g->last_shot_power = 0;
     g->arrow_on = g->arrow_live = false;
@@ -258,7 +260,11 @@ static void next_turn(Game *g) {
     if (game_is_human(g, t)) {
         g->phase = PH_AIM;
         g->spin = 0;
-        if (g->input) { sync_input_slot(g, t); input_next_turn(g->input, (unsigned)t); }
+        if (g->input) {
+            sync_input_slot(g, t);
+            input_next_turn(g->input, (unsigned)t);
+            if (g->ui == UI_NONE) input_set_context(g->input, INPUT_PLAY);
+        }
     } else {
         CpuShot c = cpu_casual(g->win, &g->wind, &g->rng);
         g->side[1] = c.side; g->arc = ARC_NORMAL; g->spin = 0;
@@ -268,26 +274,64 @@ static void next_turn(Game *g) {
     }
 }
 
+/* Targets in legacy human controller units. The final column is in launch
+ * units before the per-surface Kobe calibration. */
+static const struct { double back, full; } human_range[] = {
+    [ARC_SLIDER] = { .683, .84 },
+    [ARC_NORMAL] = { .758, .94 },
+    [ARC_KOBE] = { .760, 1.0 }
+};
+
+/* Cubic Hermite with explicit endpoint slopes. */
+static double range_segment(double power, double start, double end,
+                            double low, double high, double slope_in, double slope_out) {
+    double span = end - start;
+    double t = (power - start) / span;
+    return low + t*t*(3 - 2*t)*(high - low)
+        + span*t*(1 - t)*(slope_in*(1 - t) - slope_out*t);
+}
+
 static double human_launch_power(const Game *g, int team, double power) {
-    if (g->arc == ARC_KOBE) {
-        /* The legacy Kobe window starts beyond a capped motion throw.
-           Stretch the upper deck range so full effort reaches the back. */
-        const double deck_start = 0.60, back_power = 0.86;
-        double t = clampd((power-deck_start)/(SWING_POWER_CAP-deck_start), 0, 1);
-        power += (back_power-SWING_POWER_CAP)*t;
+    BagArc arc = g->arc;
+    const double back_at = .90 * SWING_POWER_CAP;
+    const double back = human_range[arc].back;
+    const double medium = swing_anchor_power(arc, SWING_POWER_MEDIUM);
+    const double back_slope = arc == ARC_KOBE ? .18 : .35;
+    double legacy = power;
+    if (power < medium && arc == ARC_KOBE) {
+        double soft = swing_anchor_power(arc, SWING_POWER_SOFT);
+        const double old_soft = .626;
+        if (power <= soft) legacy = power * old_soft / soft;
+        else legacy = range_segment(power, soft, medium, old_soft, medium, old_soft / soft, .5);
+    } else if (power >= medium && power < back_at) {
+        legacy = range_segment(power, medium, back_at, medium, back, arc == ARC_KOBE ? .5 : 1, back_slope);
     }
-    return physical_power(g->win, team, g->side[team], g->arc, power);
+
+    /* Keep the original Kobe deck calibration beneath the back-deck point. */
+    double launch_back = back;
+    if (arc == ARC_KOBE) {
+        const double deck_start = .60, stretch = .625;
+        legacy += stretch * fmax(0, legacy - deck_start);
+        launch_back += stretch * (back - deck_start);
+    }
+    if (power >= back_at) {
+        double t = clampd((power - back_at) / (SWING_POWER_CAP - back_at), 0, 1);
+        double initial = back_slope * (arc == ARC_KOBE ? 1.625 : 1) * (SWING_POWER_CAP - back_at);
+        legacy = launch_back + t * (initial + t * (human_range[arc].full - launch_back - initial));
+    }
+    return physical_power(g->win, team, g->side[team], arc, legacy);
 }
 
 static double human_rollout_budget(BagArc arc, BagSide side, double power) {
     if (arc == ARC_KOBE) return 0;
-    double soft = swing_anchor_power(arc, SWING_POWER_SOFT);
+    /* Preserve rollout in legacy launch units, including the medium hole window. */
+    double soft = arc == ARC_SLIDER ? .461 : .556;
     if (power <= soft) return 0;
     static const double soft_budget[2][2] = {
         [ARC_SLIDER] = {[SIDE_SLICK] = 0.40, [SIDE_STICKY] = 0.58},
         [ARC_NORMAL] = {[SIDE_SLICK] = 0.30, [SIDE_STICKY] = 0.21}
     };
-    double hard = swing_anchor_power(arc, SWING_POWER_HARD);
+    double hard = human_range[arc].back;
     double t = clampd((power - soft) / (hard - soft), 0, 1);
     return soft_budget[arc][side] * (1 - t) + 0.033 * t;
 }
@@ -308,7 +352,7 @@ static bool throw_bag(Game *g, double power, double drift, int team) {
     bag_launch_yaw(b, rx, yaw_base, actual, g->aim, drift, g->arc, g->spin);
     /* Give a medium slick Slider room to stop if it passes beside the hole. */
     if (human && g->arc == ARC_SLIDER && side == SIDE_SLICK) b->land_keep = 0.90;
-    if (human) b->rollout_budget = human_rollout_budget(g->arc, side, power);
+    if (human) b->rollout_budget = human_rollout_budget(g->arc, side, actual);
     b->release_yaw = yaw_base + g->aim;
     if (!human) b->spin += drift * 2;
     b->tumble = 0.6 + rng_next(&g->rng);
@@ -318,9 +362,9 @@ static bool throw_bag(Game *g, double power, double drift, int team) {
     g->phase = PH_FLYING; g->meter = power;
     g->last_shot = true; g->last_shot_power = power;
     if (human) {
-        /* 1.0.7 showShotArrow: the actual launch yaw and physical power, from the release x. */
+        /* Use the actual launch yaw and the recorded controller power. */
         g->arrow_on = true; g->arrow_live = false; g->arrow_age_ms = 0;
-        g->arrow_power = actual; g->arrow_yaw = atan2(b->v.x, -b->v.z); g->arrow_x = b->p.x;
+        g->arrow_power = power; g->arrow_yaw = atan2(b->v.x, -b->v.z); g->arrow_x = b->p.x;
         fx(g, FX_RUMBLE, b->p, 60);
     }
     return true;
@@ -432,6 +476,7 @@ static void begin_setpower(Game *g, int slot) {
     g->setpower_slot = slot; g->setpower_count = 0; copy(g->setpower_note, sizeof g->setpower_note, "");
     open_ui(g, UI_SETPOWER);
     if (g->input) {
+        g->setpower_return_slot = g->input->active_slot;
         if (g->phase == PH_MENU) input_start_match(g->input);
         input_next_turn(g->input, (unsigned)slot);
         input_set_context(g->input, INPUT_PLAY);
@@ -440,7 +485,13 @@ static void begin_setpower(Game *g, int slot) {
     }
 }
 static void end_setpower(Game *g) {
-    if (g->input) input_cancel_calibration(g->input);
+    if (g->input) {
+        if (g->phase == PH_MENU) input_start_match(g->input);
+        else {
+            input_cancel_calibration(g->input);
+            input_set_active_slot(g->input, g->setpower_return_slot);
+        }
+    }
     open_ui(g, UI_SETTINGS);
 }
 
@@ -555,6 +606,17 @@ static void back(Game *g) {
 }
 
 /* ---------------- input events ---------------- */
+static bool owns_menu_item(const Game *g, MenuItemId id, unsigned channel) {
+    if (!g->input) return true;
+    switch (id) {
+    case MI_HAND_RED: case MI_SETPOWER_RED: case MI_POWER_RED: case MI_CURL_RED:
+        return channel == input_menu_channel(g->input, 0);
+    case MI_HAND_BLUE: case MI_SETPOWER_BLUE: case MI_POWER_BLUE: case MI_CURL_BLUE:
+        return channel == input_menu_channel(g->input, 1);
+    default: return true;
+    }
+}
+
 void game_input(Game *g, const InputEvent *e) {
     switch (e->action) {
     case INPUT_CONNECT_REMOTE:
@@ -589,12 +651,13 @@ void game_input(Game *g, const InputEvent *e) {
     if (g->connect_prompt) return;
     if (g->ui != UI_NONE) {
         Menu *m = &g->menu;
+        bool owns_item = m->count && owns_menu_item(g, m->items[m->sel].id, e->channel);
         switch (e->action) {
         case INPUT_NAV_UP: if (m->count) { m->sel = (m->sel + m->count - 1) % m->count; menu_focus_effects(g); } break;
         case INPUT_NAV_DOWN: if (m->count) { m->sel = (m->sel + 1) % m->count; menu_focus_effects(g); } break;
-        case INPUT_NAV_LEFT: case INPUT_ADJUST_MINUS: adjust(g, -1); break;
-        case INPUT_NAV_RIGHT: case INPUT_ADJUST_PLUS: adjust(g, 1); break;
-        case INPUT_CONFIRM: if (m->count && g->ui != UI_SETPOWER && !m->items[m->sel].disabled) game_menu_select(g, m->items[m->sel].id); break;
+        case INPUT_NAV_LEFT: case INPUT_ADJUST_MINUS: if (owns_item) adjust(g, -1); break;
+        case INPUT_NAV_RIGHT: case INPUT_ADJUST_PLUS: if (owns_item) adjust(g, 1); break;
+        case INPUT_CONFIRM: if (owns_item && g->ui != UI_SETPOWER && !m->items[m->sel].disabled) game_menu_select(g, m->items[m->sel].id); break;
         case INPUT_BACK: if (g->ui != UI_SETPOWER) back(g); break;
         default: break;
         }
@@ -602,6 +665,7 @@ void game_input(Game *g, const InputEvent *e) {
     }
     int t = game_thrower(g);
     if (g->phase != PH_AIM || !game_is_human(g, t) || g->paused) return;
+    if (g->input && (e->slot != (unsigned)t || e->channel != g->input->channels[t])) return;
     switch (e->action) {
     case INPUT_THROW:
         if (g->input && e->toss.release == SWING_B_UP)
@@ -648,6 +712,7 @@ void game_update(Game *g, double dt, uint64_t now_ms) {
             if (!in->disconnect_pause) g->connect_prompt = false;                /* reassigned: USE REMOTE 1 */
             else if (in->connected[in->channels[in->active_slot]] && input_resume(in)) g->connect_prompt = false;
         }
+        g->pass_and_play = !g->practice && !g->vs_cpu && in->channels[1] == in->channels[0];
         InputContext want = wanted_context(g);
         if (in->context != want) input_set_context(in, want);
         if (g->resume_pending && !g->connect_prompt) {
@@ -664,7 +729,7 @@ void game_update(Game *g, double dt, uint64_t now_ms) {
             double power, aim;
             if (!g->paused && !g->connect_prompt && !in->calibrating && swing_preview(&in->detector, &in->slots[t].profile, in->slots[t].height, &power, &aim)) {
                 g->arrow_on = g->arrow_live = true; g->arrow_age_ms = 0;
-                g->arrow_power = human_launch_power(g, t, power);
+                g->arrow_power = power;
                 g->arrow_yaw = game_launch_yaw(g, t, aim); g->arrow_x = game_release_x(g, t);
             } else if (g->arrow_live) g->arrow_on = g->arrow_live = false;
         } else if (g->arrow_live) g->arrow_on = g->arrow_live = false;

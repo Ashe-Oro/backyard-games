@@ -15,6 +15,7 @@ typedef struct {
 static unsigned throws;
 static bool scan_consumes;
 static SwingResult shot;
+static InputEvent last_event;
 static FakeRemote remotes[2];
 static unsigned tests, traced, pauses;
 static uint64_t trace_ms[512];
@@ -89,6 +90,7 @@ int32_t WPAD_DroppedEvents(int32_t ch) {
 }
 static void event(void *user, const InputEvent *e) {
     (void)user;
+    last_event=*e;
     if (e->action==INPUT_CONNECT_REMOTE) ++pauses;
     if (e->action==INPUT_THROW) { ++throws; shot=e->toss; }
 }
@@ -101,6 +103,7 @@ static void trace(void *user, const InputWpadTrace *row) {
 }
 static void setup(Input *i, InputWpad *w, bool two) {
     memset(remotes,0,sizeof(remotes));
+    last_event=(InputEvent){0};
     traced=pauses=throws=0; scan_consumes=false; init_status=0;
     remotes[0].connected=true; remotes[1].connected=two;
     remotes[0].snapshot.err=WPAD_ERR_NO_CONTROLLER;
@@ -229,6 +232,89 @@ static WPADData accel_report(SwingVector g, uint32_t buttons, uint32_t *seed) {
 
 static WPADData bowling_report(const BowlingTrace *trace, double s, uint32_t *seed) {
     return accel_report(bowling_force(trace,s),bowling_button(trace,s) ? INPUT_B : 0,seed);
+}
+
+static void play_stroke(InputWpad *w, unsigned ch, uint64_t start, const BowlingTrace *stroke) {
+    uint32_t seed=7;
+    for (unsigned ms=10;ms<=2100;ms+=10) {
+        queue(ch,1,0);
+        remotes[ch].queue[0]=bowling_report(stroke,ms/1000.0,&seed);
+        input_wpad_poll(w,start+ms);
+        if (ch!=w->input->channels[w->input->active_slot])
+            assert(w->input->detector.phase==SWING_READY);
+    }
+}
+
+static void two_player_turns_and_handedness(void) {
+    Input i; InputWpad w; setup(&i,&w,true);
+    w.trace=NULL;
+    SwingProfile left=swing_default_profile(); left.left_handed=true;
+    assert(input_set_profile(&i,1,left));
+    BowlingTrace stroke=bowling_trace(); stroke.twist_deg=40; stroke.lateral_g=.08;
+
+    play_stroke(&w,1,1000,&stroke);
+    assert(!throws);
+    play_stroke(&w,0,3100,&stroke);
+    assert(throws==1 && last_event.slot==0 && last_event.channel==0);
+    SwingResult right_shot=shot;
+    assert(fabs(right_shot.spin)>.01);
+
+    input_next_turn(&i,1);
+    play_stroke(&w,0,5200,&stroke);
+    assert(throws==1);
+    play_stroke(&w,1,7300,&stroke);
+    assert(throws==2 && last_event.slot==1 && last_event.channel==1);
+    assert(fabs(shot.spin+right_shot.spin)<1e-9 && fabs(shot.aim-right_shot.aim)<1e-9);
+    assert(fabs(shot.power-right_shot.power)<1e-9);
+}
+
+static void second_remote_menus_and_calibration(void) {
+    Input i; InputWpad w; setup(&i,&w,true);
+    input_set_context(&i,INPUT_MENU);
+    queue(1,1,INPUT_DOWN); input_wpad_poll(&w,1010);
+    assert(last_event.action==INPUT_NAV_DOWN && last_event.slot==1 && last_event.channel==1);
+    assert(input_focus_hand(&i,1));
+    queue(0,1,INPUT_LEFT); input_wpad_poll(&w,1020);
+    assert(!i.slots[1].profile.left_handed);
+    queue(1,1,INPUT_LEFT); input_wpad_poll(&w,1030);
+    assert(last_event.action==INPUT_PROFILE_CHANGED && last_event.slot==1 && last_event.channel==1);
+    assert(i.slots[1].profile.left_handed && !i.slots[0].profile.left_handed);
+    queue(1,1,INPUT_A); input_wpad_poll(&w,1040);
+    assert(last_event.action==INPUT_CONFIRM && last_event.slot==1 && last_event.channel==1);
+
+    input_next_turn(&i,1); input_set_context(&i,INPUT_PLAY); input_begin_calibration(&i);
+    BowlingTrace stroke=bowling_trace(); stroke.forward_s=.65;
+    play_stroke(&w,0,1040,&stroke);
+    assert(!throws && i.calibration.count==0);
+    play_stroke(&w,1,3140,&stroke);
+    assert(!throws && i.calibration.count==1);
+    assert(last_event.action==INPUT_CAL_MORE && last_event.slot==1 && last_event.channel==1);
+}
+
+static void second_remote_can_arrive_after_match_start(void) {
+    Input i; InputWpad w; setup(&i,&w,false);
+    input_next_turn(&i,1);
+    assert(i.channels[1]==1 && i.disconnect_pause);
+    assert(last_event.action==INPUT_CONNECT_REMOTE && last_event.slot==1 && last_event.channel==1);
+    queue(0,1,0); input_wpad_poll(&w,1010);
+    assert(!input_resume(&i));
+    remotes[1].connected=true;
+    queue(1,1,0); input_wpad_poll(&w,1020);
+    /* Registration clears hardware queues. Supply the first fresh B-up report. */
+    queue(1,1,0); input_wpad_poll(&w,1030);
+    assert(input_resume(&i) && i.channels[1]==1);
+
+    remotes[1].connected=false; input_wpad_poll(&w,1040);
+    queue(0,1,INPUT_A); input_wpad_poll(&w,1050);
+    assert(i.channels[1]==0 && !i.disconnect_pause);
+    queue(0,1,INPUT_B); input_wpad_poll(&w,1060);
+    assert(i.active_slot==1 && swing_armed(&i.detector));
+
+    remotes[1].connected=true;
+    queue(1,1,0); input_wpad_poll(&w,1070);
+    assert(i.channels[1]==0);
+    input_start_match(&i); input_next_turn(&i,1);
+    assert(i.channels[1]==1 && !i.disconnect_pause);
 }
 
 static void static_poses_through_wpad(void) {
@@ -434,5 +520,7 @@ int main(int argc, char **argv) {
     TEST(snapshot_fallback_accepts_buttons_without_accel); TEST(event_path_does_not_replay_stale_snapshot);
     TEST(pending_drain_preserves_edges_and_motion); TEST(realistic_wiimote_releases);
     TEST(bowling_through_jittery_wpad); TEST(static_poses_through_wpad);
+    TEST(two_player_turns_and_handedness); TEST(second_remote_menus_and_calibration);
+    TEST(second_remote_can_arrive_after_match_start);
     printf("%u WPAD adapter tests passed\n",tests); return 0;
 }

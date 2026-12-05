@@ -9,6 +9,17 @@ Releases are tagged `kinhank-vX.Y.Z`. The version source is `VERSION` in
 `kinhank/Makefile`, which must match this file. This target uses the same
 game disc as the original Wii build and adds Dolphin `GameSettings`.
 
+## [0.1.13] - 2026-12-05
+
+### Changed
+
+- Full power takes a harder swing. In calm play, soft throws reach the front of the Board, medium throws can find the hole, and full power carries about a metre past the back edge.
+
+### Fixed
+
+- In 2 PLAYER, each player gets their own Remote for throws and player settings. The game used to assign Remote 1 to both players if Remote 2 was still connecting when the match started. The connection prompt now lets you wait for Remote 2 or choose to share Remote 1.
+- The live power arrow reaches its full height at 100%. The arrow, LAST SHOT and the 1+2 overlay use the same power scale.
+
 ## [0.1.12] - 2026-11-26
 
 ### Fixed

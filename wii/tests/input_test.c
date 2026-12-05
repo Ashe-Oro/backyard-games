@@ -31,8 +31,8 @@ static void arm(Swing *s, double roll) {
     assert(s->phase==SWING_GRIP);
 }
 static void power_table_anchors(void) {
-    const double g[][4]={{1.25,2.00,2.70,3.60},{1.25,1.70,2.40,3.30},{1.25,1.50,2.20,3.10}};
-    const double power[][4]={{.381,.461,.605,.683},{.476,.556,.699,.758},{.546,.626,.732,.760}};
+    const double g[][4]={{1.25,2.00,2.70,5.8847826086956525},{1.25,1.70,2.40,5.35},{1.25,1.50,2.20,4.458695652173914}};
+    const double power[][4]={{.381,.461,.605,.98},{.459,.539,.699,.98},{.459,.539,.732,.98}};
     for (int h=0;h<3;++h) {
         near(swing_power_for_height(1.199,1,h),0);
         near(swing_power_for_height(1.20,1,h),power[h][0]);
@@ -54,7 +54,7 @@ static void power_table_anchors(void) {
 }
 
 static void trace_peak_power(void) {
-    const double expected[]={.709173333333,.760,.760};
+    const double expected[]={.8532116040955631,.9283722033898305,.98};
     for (int height=0;height<3;++height)
         near(swing_power_for_height(4.808,1,height),expected[height]);
 }
@@ -250,15 +250,19 @@ static void slots_and_disconnect_reassignment(void) {
 }
 static void pass_and_play_profile_is_slot_owned(void) {
     Input i; Events e; input_ready(&i,&e,false);
-    assert(i.channels[1]==0);
+    assert(i.channels[1]==1);
     SwingProfile p={1.3,.2,true}; assert(input_set_profile(&i,1,p));
-    input_next_turn(&i,1); input_connection(&i,1,true);
+    input_next_turn(&i,1);
+    assert(i.disconnect_pause && e.events[e.count-1].action==INPUT_CONNECT_REMOTE);
+    input_sample(&i,0,510,INPUT_A,0,0);
+    assert(!i.paused && i.channels[1]==0);
+    input_connection(&i,1,true);
     assert(i.channels[1]==0); near(i.slots[1].profile.effort_scale,1.3);
     near(i.slots[0].profile.effort_scale,SWING_DEFAULT_EFFORT);
     input_connection(&i,0,false); input_connection(&i,0,true);
     assert(!input_resume(&i));
-    input_sample(&i,0,510,INPUT_B,0,0); assert(!input_resume(&i));
-    input_sample(&i,0,520,0,0,0); assert(input_resume(&i));
+    input_sample(&i,0,520,INPUT_B,0,0); assert(!input_resume(&i));
+    input_sample(&i,0,530,0,0,0); assert(input_resume(&i));
 }
 static void input_throw_only_on_release_and_spent(void) {
     Input i; Events e; input_ready(&i,&e,false);

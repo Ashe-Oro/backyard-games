@@ -58,8 +58,8 @@ static void on_input(void *user, const InputEvent *e) {
 /* OSReport diagnostics for Dolphin and USB Gecko. */
 static void log_event(const InputEvent *e) {
     if (e->action == INPUT_THROW)
-        SYS_Report("BYC: throw slot %u power %.3f speed %.2f aim %+.3f spin %+.2f roll %+.1f release %d%s\n", e->slot,
-                   e->toss.power, e->toss.speed, e->toss.aim, e->toss.spin, e->toss.roll, (int)e->toss.release, e->toss.clipped ? " clipped" : "");
+        SYS_Report("BYC: throw slot %u power %.3f speed %.2f aim %+.3f spin %+.2f roll %+.1f release %d%s remote %u\n", e->slot,
+                   e->toss.power, e->toss.speed, e->toss.aim, e->toss.spin, e->toss.roll, (int)e->toss.release, e->toss.clipped ? " clipped" : "", e->channel + 1);
     else if (e->action == INPUT_CONNECT_REMOTE) SYS_Report("BYC: connect remote %d\n", (int)e->value);
     else if (e->action == INPUT_CAL_DONE) SYS_Report("BYC: SET POWER done slot %u\n", e->slot);
     else SYS_Report("BYC: input action %d value %g\n", (int)e->action, e->value);
@@ -85,7 +85,7 @@ static uint32_t debug_controls(unsigned ch, const InputSample *p) {
     uint32_t pressed = p->buttons & ~debug_held[ch];
     debug_held[ch] = p->buttons;
     debug_blocked[ch] &= p->buttons;
-    if (ch != input.channels[input.active_slot] || !input.debug_visible)
+    if (ch != input.channels[input.active_slot] || !input.debug_visible || game.ui != UI_NONE || game.connect_prompt)
         return debug_blocked[ch];
     if (ch != debug_channel) clear_pose_cal(ch);
     const uint32_t chord = INPUT_ONE | INPUT_TWO;

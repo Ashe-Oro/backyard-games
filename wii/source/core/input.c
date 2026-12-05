@@ -13,9 +13,15 @@ static void emit(Input *i, InputAction action, unsigned ch, double value, SwingR
 static void action(Input *i, InputAction a, unsigned ch, double value) {
     emit(i,a,ch,value,(SwingResult){0});
 }
+static void menu_action(Input *i, InputAction action, unsigned ch) {
+    unsigned slot=ch==i->channels[i->active_slot] ? i->active_slot : ch;
+    InputEvent event={.action=action,.slot=slot,.channel=ch};
+    if (i->sink) i->sink(i->user,&event);
+}
 void input_init(Input *i, InputSink sink, void *user) {
     memset(i,0,sizeof(*i));
     i->sink=sink; i->user=user; i->context=INPUT_PLAY;
+    i->channels[1]=1;
     for (unsigned s=0;s<2;++s) { i->slots[s].profile=swing_default_profile(); i->slots[s].height=1; }
     swing_reset(&i->detector,true);
 }
@@ -28,7 +34,7 @@ void input_connection(Input *i, unsigned ch, bool connected) {
     i->b_held[ch]=true;
     if (ch!=i->channels[i->active_slot]) return;
     input_report_loss(i);
-    if (!connected && i->context!=INPUT_DISABLED) {
+    if (!connected && i->context==INPUT_PLAY) {
         i->paused=i->disconnect_pause=true;
         action(i,INPUT_CONNECT_REMOTE,ch,(double)(ch+1));
     }
@@ -43,12 +49,13 @@ void input_report_loss(Input *i) {
 }
 void input_start_match(Input *i) {
     i->channels[0]=0;
-    i->channels[1]=i->connected[1] ? 1 : 0;
+    i->channels[1]=1;
+    i->active_slot=0;
     i->paused=i->disconnect_pause=false;
     i->opening_turn=true;
-    input_next_turn(i,0);
+    input_cancel_calibration(i);
 }
-void input_next_turn(Input *i, unsigned slot) {
+void input_set_active_slot(Input *i, unsigned slot) {
     if (slot>=2) return;
     if (slot!=i->active_slot) input_cancel_calibration(i);
     i->active_slot=slot;
@@ -56,6 +63,11 @@ void input_next_turn(Input *i, unsigned slot) {
     /* A held or unknown B from the menu cannot grip the opening bag. Later turns
      * can use a B pressed during bag flight or a turn change. */
     swing_cancel(&i->detector,i->opening_turn && i->b_held[ch]);
+}
+void input_next_turn(Input *i, unsigned slot) {
+    if (slot>=2) return;
+    input_set_active_slot(i,slot);
+    unsigned ch=i->channels[slot];
     if (!i->connected[ch]) {
         i->paused=i->disconnect_pause=true;
         action(i,INPUT_CONNECT_REMOTE,ch,(double)(ch+1));
@@ -105,6 +117,10 @@ bool input_focus_hand(Input *i, unsigned slot) {
     return true;
 }
 void input_blur_hand(Input *i) { i->hand_option=false; }
+unsigned input_menu_channel(const Input *i, unsigned slot) {
+    /* With one Remote, players can still set up both profiles. */
+    return slot<2 && i->connected[i->channels[slot]] ? i->channels[slot] : 0;
+}
 static void debug_chord(Input *i, unsigned ch, const InputSample *p, uint32_t *pressed) {
     const uint32_t chord=INPUT_ONE|INPUT_TWO;
     if ((p->buttons&(chord|INPUT_B))!=chord) {
@@ -157,31 +173,40 @@ void input_feed(Input *i, unsigned ch, const InputSample *p) {
         debug_chord(i,ch,p,&pressed);
     }
     /* The slot-2 disconnect prompt offers A: USE REMOTE 1 even while channel 1 is absent. */
-    if (i->disconnect_pause && i->active_slot==1 && ch==0 && (pressed & INPUT_A)) {
-        i->channels[1]=0;
-        (void)input_resume(i);
+    if (i->disconnect_pause) {
+        if (i->active_slot==1 && i->channels[1]==1 && ch==0 && (pressed & INPUT_A)) {
+            i->channels[1]=0;
+            (void)input_resume(i);
+        }
         return;
     }
     /* Menus (strap, title, pause): A or 2 confirms, from any connected remote. No IR required. */
-    if ((i->context==INPUT_MENU || i->paused) && !i->disconnect_pause) {
+    if (i->context==INPUT_MENU || i->paused) {
         if (i->hand_option && (pressed & (INPUT_LEFT|INPUT_RIGHT))) {
             unsigned slot_index=i->hand_slot;
-            SwingProfile profile=i->slots[slot_index].profile;
-            profile.left_handed=(pressed & INPUT_LEFT)!=0;
-            (void)input_set_profile(i,slot_index,profile);
-            input_cancel_calibration(i);
-            InputEvent event={.action=INPUT_PROFILE_CHANGED,.slot=slot_index,.channel=ch,
-                              .value=profile.left_handed};
-            if (i->sink) i->sink(i->user,&event);
+            if (ch==input_menu_channel(i,slot_index)) {
+                SwingProfile profile=i->slots[slot_index].profile;
+                profile.left_handed=(pressed & INPUT_LEFT)!=0;
+                (void)input_set_profile(i,slot_index,profile);
+                input_cancel_calibration(i);
+                InputEvent event={.action=INPUT_PROFILE_CHANGED,.slot=slot_index,.channel=ch,
+                                  .value=profile.left_handed};
+                if (i->sink) i->sink(i->user,&event);
+            }
             pressed &= ~(INPUT_LEFT|INPUT_RIGHT);
         }
-        if (pressed & (INPUT_A|INPUT_TWO)) action(i,INPUT_CONFIRM,ch,0);
+        if (pressed & (INPUT_A|INPUT_TWO)) menu_action(i,INPUT_CONFIRM,ch);
         const uint32_t masks[]={INPUT_B,INPUT_UP,INPUT_DOWN,INPUT_LEFT,INPUT_RIGHT,INPUT_MINUS,INPUT_PLUS};
         const InputAction actions[]={INPUT_BACK,INPUT_NAV_UP,INPUT_NAV_DOWN,
                                     INPUT_NAV_LEFT,INPUT_NAV_RIGHT,INPUT_ADJUST_MINUS,INPUT_ADJUST_PLUS};
         for (unsigned n=0;n<sizeof(masks)/sizeof(masks[0]);++n)
-            if (pressed & masks[n]) action(i,actions[n],ch,0);
-        if (ch!=i->channels[i->active_slot] && !(pressed & INPUT_HOME) && !(pressed & INPUT_ONE)) return;
+            if (pressed & masks[n]) menu_action(i,actions[n],ch);
+        if (pressed & INPUT_HOME) {
+            i->paused=true;
+            swing_cancel(&i->detector,true);
+            menu_action(i,INPUT_PAUSE,ch);
+        }
+        if (ch!=i->channels[i->active_slot] || (pressed & INPUT_HOME)) return;
     }
     if (ch!=i->channels[i->active_slot]) return;
     InputSlot *slot=&i->slots[i->active_slot];

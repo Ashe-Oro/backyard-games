@@ -125,7 +125,7 @@ static void power_gauge(const Game *g) {
     /* The upper-right space clears the turn banner even at 4:3. Wind and diagnostics sit below. */
     const float w = gfx_aspect > 1.5 ? 168 : 124, h = 46, x = UI_W - 20 - w, y = 94;
     const int percent = game_last_shot_percent(g);
-    const double fill = percent / 100.0;
+    const double fill = swing_power_fraction(g->last_shot_power);
     char label[8];
     snprintf(label, sizeof label, "%d%%", percent);
     card(x, y, w, h);
@@ -154,7 +154,8 @@ static void shot_arrow(const Game *g) {
     float ox = (float)s.ox, oy = (float)s.oy, dx = (float)s.dx, dy = (float)s.dy, nx = -dy, ny = dx;
     const float head = 8;
     float len = (float)s.length, shaft = fmaxf(0, len - head);
-    Rgba c = power_color(g->arrow_power), ink = rgba(INK, (u8)(255 * a)), track = rgba(CREAM, (u8)(0x58 * a));
+    Rgba c = power_color(swing_power_fraction(g->arrow_power));
+    Rgba ink = rgba(INK, (u8)(255 * a)), track = rgba(CREAM, (u8)(0x58 * a));
     c.a = (u8)(255 * a);
     /* faint full-power track + end mark */
     line2(ox, oy, (float)s.ex, (float)s.ey, 1, nx, ny, track);
@@ -491,10 +492,6 @@ static void draw_wiimote_cal(float x, float y, unsigned remote, const HudWiimote
         debug_line(x, &y, CREAM, "Z- BUTTONS FACE TV  Z+ FACE YOU");
 }
 
-static int swing_percent(double power) {
-    return (int)lround(100 * power / SWING_POWER_CAP);
-}
-
 void hud_draw_wiimote_debug(const Input *in, const InputSample *latest,
                            const HudWiimoteCalibration *cal, bool static_pose) {
     const Swing *s = &in->detector;
@@ -530,7 +527,7 @@ void hud_draw_wiimote_debug(const Input *in, const InputSample *latest,
 
     double power, aim;
     if (swing_preview(s, &slot->profile, slot->height, &power, &aim))
-        snprintf(preview, sizeof preview, "%d%%", swing_percent(power));
+        snprintf(preview, sizeof preview, "%d%%", swing_power_percent(power));
     double medium_g = swing_medium_g(slot->height, slot->profile.effort_scale);
     snprintf(line, sizeof line, "%s MED %.2f G LIVE %s", throw_type_names[slot->height], medium_g, preview);
     debug_line(x, &y, GOLD, line);
@@ -540,7 +537,7 @@ void hud_draw_wiimote_debug(const Input *in, const InputSample *latest,
     else snprintf(line, sizeof line, "LAST THROW  -");
     debug_line(x, &y, GOLD, line);
     if (st->have_toss) {
-        snprintf(line, sizeof line, "LAST P%d%% A%+.2f S%+.2f", swing_percent(st->last_toss.power), st->last_toss.aim, st->last_toss.spin);
+        snprintf(line, sizeof line, "LAST P%d%% A%+.2f S%+.2f", swing_power_percent(st->last_toss.power), st->last_toss.aim, st->last_toss.spin);
         debug_line(x, &y, GOLD, line);
     }
 

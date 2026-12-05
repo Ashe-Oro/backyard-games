@@ -64,7 +64,8 @@ typedef struct {
 void input_init(Input *input, InputSink sink, void *user);
 void input_connection(Input *input, unsigned channel, bool connected);
 void input_report_loss(Input *input); /* packet timing/queue loss: discard gesture, preserve spent */
-void input_start_match(Input *input); /* snapshots Remote 2 availability and requires a fresh opening grip */
+void input_start_match(Input *input); /* restores Remote 1/2 assignments and requires a fresh opening grip */
+void input_set_active_slot(Input *input, unsigned slot); /* switches owner without a connection prompt */
 void input_next_turn(Input *input, unsigned slot); /* after the opening, a B already held grips at once */
 void input_set_context(Input *input, InputContext context);
 bool input_resume(Input *input); /* reconnect/reassign AND B up required */
@@ -77,6 +78,7 @@ double input_stance(const Input *input, unsigned slot, uint64_t now_ms);
 /* Setup/pause menu focuses HAND for an explicit player slot; left/right selects. */
 bool input_focus_hand(Input *input, unsigned slot);
 void input_blur_hand(Input *input);
+unsigned input_menu_channel(const Input *input, unsigned slot);
 extern const char input_help_text[];
 
 #endif

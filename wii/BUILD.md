@@ -1,4 +1,4 @@
-# Build Backyard Cornhole Wii 0.1.12
+# Build Backyard Cornhole Wii 0.1.13
 
 Run the commands below from the repository root after cloning this repository
 with the Wii source tree present. For playing on hardware, see [INSTALL-WII.md](INSTALL-WII.md).
@@ -130,16 +130,16 @@ make -C wii release OUT=dist
   make -C wii release OUT=/workspace/uploads/wii-game
   ```
 
-The HBC ZIP is `BackyardCornhole-HBC-v0.1.12.zip`; the full ZIP is
-`BackyardCornhole-BYCEAO-v0.1.12-release.zip`. The ISO and HBC ZIP are built
+The HBC ZIP is `BackyardCornhole-HBC-v0.1.13.zip`; the full ZIP is
+`BackyardCornhole-BYCEAO-v0.1.13-release.zip`. The ISO and HBC ZIP are built
 in `wii/dist/` by default. Use `DIST` to put them somewhere else. ZIP metadata is fixed
 and entries/checksums are sorted for repeatable packaging.
 
 To build the Kinhank ISO and ZIP in a separate directory:
 
 ```sh
-make -C wii iso DIST=../kinhank/dist-0.1.12
-make -C kinhank ISO=dist-0.1.12/BackyardCornhole-BYCEAO.iso OUT=dist-0.1.12
+make -C wii iso DIST=../kinhank/dist-0.1.13
+make -C kinhank ISO=dist-0.1.13/BackyardCornhole-BYCEAO.iso OUT=dist-0.1.13
 ```
 
 ## 3. Verify

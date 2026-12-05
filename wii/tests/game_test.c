@@ -25,6 +25,7 @@ static void boot(uint32_t seed, const SaveData *save) {
     game_free(&game);
     input_init(&input, sink, NULL);
     input_connection(&input, 0, true);
+    input_connection(&input, 1, true);
     queued = 0;
     game_init(&game, &input, &win, seed, save, true);
     drain();
@@ -239,7 +240,7 @@ static void test_human_throw_straight_from_stance(void) {
     CHECK(game.arc == ARC_KOBE, "D-pad height selects KOBE");
     game_throw(&game, 0.5, 0.02, -0.5);
     Bag *k = &game.bags[game.nbags - 1];
-    double expect = physical_power(&win, 0, SIDE_SLICK, ARC_KOBE, 0.5);
+    double expect = physical_power(&win, 0, SIDE_SLICK, ARC_KOBE, 0.5 * .626 / swing_anchor_power(ARC_KOBE, SWING_POWER_SOFT));
     double pwr = expect, speed = pwr < 0.4 ? BYC_V_MIN + pwr * 6 : 8 + (pwr - 0.4) * 3.2;
     double v = speed * sqrt(sin(2 * BYC_ELEV) / sin(2 * 58 * BYC_PI / 180));
     CHECK(fabs(hypot(hypot(k->v.x, k->v.y), k->v.z) - v) < 1e-9, "KOBE throw uses physicalPower remap");
@@ -263,7 +264,7 @@ static void test_pause_and_disconnect(void) {
     CHECK(game.ui == UI_NONE && !game.paused, "RESUME");
     frames(400);
     while (game.phase != PH_AIM) frames(1);
-    /* Remote 1 disconnects on its turn: pause, prompt, resume only after reconnect + B up */
+    /* The turn's Remote disconnects: pause, prompt, resume after reconnect + B up. */
     int t = game_thrower(&game);
     input_connection(&input, input.channels[t], false); drain();
     CHECK(game.connect_prompt && game.connect_remote == input.channels[t] + 1, "CONNECT REMOTE %u prompt", game.connect_remote);
@@ -281,6 +282,7 @@ static void test_pause_and_disconnect(void) {
 
 static void test_handedness_and_settings(void) {
     boot(71, NULL); game_menu_select(&game, MI_OK);
+    input_connection(&input, 1, false);
     game_menu_select(&game, MI_SETTINGS);
     CHECK(game.ui == UI_SETTINGS, "settings screen");
     CHECK(input.hand_option && input.hand_slot == 0, "RED HAND row focuses the input hand option");
@@ -376,68 +378,105 @@ static void test_last_shot_gauge(void) {
     CHECK(game.phase == PH_AIM && game.practice_throws == 1 && !game.arrow_on &&
           game.last_shot && game.last_shot_power == SWING_POWER_CAP && game_last_shot_percent(&game) == 100,
           "LAST SHOT survives scoring, the next aim phase and the arrow fading");
-    CHECK(game_throw(&game, .40, 0, 0) && game.last_shot && game.last_shot_power == .40 &&
-          game_last_shot_percent(&game) == 53, "the next launch replaces LAST SHOT with its rounded percent");
-    frames(300);
-    game.arc = ARC_KOBE;
-    CHECK(game_throw(&game, .72, 0, 0) && game.arrow_power > SWING_POWER_CAP &&
-          game_last_shot_percent(&game) == 95, "KOBE keeps the remaining controller headroom in LAST SHOT");
-    frames(300);
-    game.arc = ARC_KOBE;
-    CHECK(game_throw(&game, SWING_POWER_CAP, 0, 0) && game.last_shot_power == SWING_POWER_CAP &&
-          game_last_shot_percent(&game) == 100, "KOBE LAST SHOT reaches 100%% at the controller cap");
+
+    static const struct { double fraction; int percent; } values[] = {
+        {0, 0}, {.25, 25}, {.496, 50}, {.50, 50}, {.75, 75}, {.90, 90}, {1, 100}, {1.01, 100}
+    };
+    for (unsigned i = 0; i < sizeof values / sizeof values[0]; i++) {
+        double power = values[i].fraction * SWING_POWER_CAP;
+        double expected = fmin(1, values[i].fraction);
+        int percent = values[i].percent;
+        CHECK(fabs(swing_power_fraction(power) - expected) < 1e-12 &&
+              swing_power_percent(power) == percent, "overlay shows %d%% at power %.3f", percent, power);
+        CHECK(fabs(arrow_length(power) - fmax(ARROW_MIN_PX, expected * ARROW_MAX_PX)) < 1e-12,
+              "the arrow fills the expected fraction %.3f at power %.3f", expected, power);
+        if (power <= 1) {
+            frames(300);
+            game.arc = ARC_KOBE;
+            CHECK(game_throw(&game, power, 0, 0) && game.last_shot &&
+                  game.last_shot_power == power && game.arrow_power == power,
+                  "KOBE launch records the same power on the arrow and meter (%.3f)", power);
+            CHECK(game_last_shot_percent(&game) == percent,
+                  "LAST SHOT agrees with the overlay at %d%%", percent);
+        }
+    }
 }
 
-static Bag settle_anchor_shot(Bag bag, double *first_contact) {
+static Bag range_launch(BagArc arc, BagSide side, double power, double aim) {
+    Game shot = {.win = &win, .practice = true, .phase = PH_AIM, .arc = arc};
+    shot.side[0] = side;
+    bool launched = game_throw(&shot, power, aim, 0);
+    Bag bag = launched ? shot.bags[shot.active] : (Bag){0};
+    CHECK(launched, "arc %d side %d launches at %.4f", arc, side, power);
+    game_free(&shot);
+    return bag;
+}
+
+static Bag settle_range_shot(Bag bag, double *first_contact) {
     enum { MAX_STEPS = 600 };
-    for (int step=0;step<MAX_STEPS && bag.state==BAG_FLY;++step) bag_step(&bag,&game.wind,BYC_PHYSICS_DT);
-    Vec3 contact=board_to_world(bag.lp);
-    if (first_contact) *first_contact=BYC_REL_Z-contact.z;
-    CHECK(bag_on_deck(&bag) || bag.state==BAG_HOLE,"anchor shot touches the deck or hole");
-    for (int step=0;step<MAX_STEPS && !bag_is_final(&bag);++step) bag_step(&bag,&game.wind,BYC_PHYSICS_DT);
+    Wind calm = {0};
+    for (int step = 0; step < MAX_STEPS && bag.state == BAG_FLY; ++step)
+        bag_step(&bag, &calm, BYC_PHYSICS_DT);
+    Vec3 contact = bag_on_deck(&bag) || bag.state == BAG_HOLE ? board_to_world(bag.lp) : bag.p;
+    *first_contact = BYC_REL_Z - contact.z;
+    for (int step = 0; step < MAX_STEPS && !bag_is_final(&bag); ++step)
+        bag_step(&bag, &calm, BYC_PHYSICS_DT);
     return bag;
 }
 
 static void test_power_anchor_landings(void) {
-    /* Calm, centered SLICK Practice. Distances from release at the fixed 240 Hz physics step. */
-    static const struct { const char *name; double first[3], rest[3]; } expected[] = {
-        {"Slider", {7.959961,8.556223,8.880401}, {8.326203,8.769547,8.911614}},
-        {"Normal", {7.971931,8.615875,8.890946}, {8.249116,8.769592,8.922160}},
-        {"Kobe", {7.955795,8.760237,8.875770}, {7.968841,8.770855,8.891078}}
-    };
-    static const char *const effort[]={"soft","medium","hard"};
-    for (int arc=ARC_SLIDER;arc<=ARC_KOBE;++arc) for (int i=0;i<3;++i) {
-        practice_ready(114);
-        game.arc=(BagArc)arc;
-        double power=swing_anchor_power(arc,SWING_POWER_SOFT+i);
-        bool launched=game_throw(&game,power,0,0);
-        CHECK(launched && game.side[0]==SIDE_SLICK && game.wind.mph==0,
-              "%s %s launches in calm Slick Practice",expected[arc].name,effort[i]);
-        if (!launched) continue;
+    const double front = BYC_REL_Z - BYC_BOARD_Z;
+    const double back = front + BYC_L * cos(BYC_TH);
+    for (int a = ARC_SLIDER; a <= ARC_KOBE; ++a) for (int s = SIDE_SLICK; s <= SIDE_STICKY; ++s) {
+        BagArc arc = (BagArc)a;
+        BagSide side = (BagSide)s;
         double first;
-        Bag bag=settle_anchor_shot(game.bags[game.active],&first);
-        double final=BYC_REL_Z-bag.p.z;
-        CHECK(fabs(first-expected[arc].first[i])<.001,"%s %s contacts at %.6f m",expected[arc].name,effort[i],first);
-        CHECK(bag.state==(i==1 ? BAG_IN : BAG_BOARD) && hypot(bag.p.x,final-expected[arc].rest[i])<.001,
-              "%s %s rests at %.6f m (state %d)",expected[arc].name,effort[i],final,bag.state);
-        printf("  %s %s %.3f power: contact %.6f m, rest %.6f m (%s)\n",
-               expected[arc].name,effort[i],power,first,final,bag.state==BAG_IN ? "hole" : "deck");
-    }
-    /* Hard Slider and Normal must stop near the back even beside the hole on either side. */
-    for (int arc=ARC_SLIDER;arc<=ARC_NORMAL;++arc) for (int side=SIDE_SLICK;side<=SIDE_STICKY;++side) {
-        for (int direction=-1;direction<=1;direction+=2) {
-            practice_ready(115);
-            game.arc=(BagArc)arc;
-            game.side[0]=(BagSide)side;
-            double power=swing_anchor_power(arc,SWING_POWER_HARD);
-            bool launched=game_throw(&game,power,direction*.012,0);
-            CHECK(launched,"%s hard offset shot launches (side %d)",expected[arc].name,side);
-            if (!launched) continue;
-            Bag bag=settle_anchor_shot(game.bags[game.active],NULL);
-            double final=BYC_REL_Z-bag.p.z;
-            CHECK(bag.state==BAG_BOARD && fabs(final-expected[arc].rest[2])<.002,
-                  "%s hard offset shot rests on the back deck at %.6f m (side %d)",expected[arc].name,final,side);
+        double soft = swing_anchor_power(arc, SWING_POWER_SOFT);
+        Bag bag = settle_range_shot(range_launch(arc, side, soft, 0), &first);
+        CHECK(soft >= .40 * SWING_POWER_CAP && soft <= .55 * SWING_POWER_CAP &&
+              bag.state == BAG_BOARD && first >= front && first < front + .36 &&
+              BYC_REL_Z - bag.p.z < front + .76,
+              "soft arc %d side %d contacts %.3f and rests on the front/middle of the Board", a, s, first);
+
+        double medium = swing_anchor_power(arc, SWING_POWER_MEDIUM);
+        bag = settle_range_shot(range_launch(arc, side, medium, 0), &first);
+        CHECK(medium >= .60 * SWING_POWER_CAP && medium <= .80 * SWING_POWER_CAP && bag.state == BAG_IN,
+              "medium arc %d side %d scores a hole (contact %.3f, state %d)", a, s, first, bag.state);
+
+        for (int percent = 85; percent <= 90; percent += 5) {
+            double power = percent * SWING_POWER_CAP / 100;
+            bag = settle_range_shot(range_launch(arc, side, power, 0), &first);
+            CHECK(bag.state == BAG_BOARD && first > back - .20 && first < back,
+                  "%d%% arc %d side %d lands and stays on the back deck at %.3f", percent, a, s, first);
         }
+        if (arc != ARC_KOBE) for (int direction = -1; direction <= 1; direction += 2) {
+            bag = settle_range_shot(range_launch(arc, side, .90 * SWING_POWER_CAP, direction * .012), &first);
+            CHECK(bag.state == BAG_BOARD && BYC_REL_Z - bag.p.z > back - .12,
+                  "offset arc %d side %d stays on the back deck", a, s);
+        }
+
+        bag = settle_range_shot(range_launch(arc, side, SWING_POWER_CAP, 0), &first);
+        CHECK(bag.state == BAG_GRASS && first >= back + 1.0 && first <= back + 1.5 &&
+              BYC_REL_Z - bag.p.z >= first,
+              "100%% arc %d side %d contacts %.3f m past the Board", a, s, first - back);
+
+        /* Check launch speed throughout the curve. Contact can jump when the
+         * bag clears the Board and first touches grass at a lower height. */
+        Vec3 previous = range_launch(arc, side, 0, 0).v;
+        for (int i = 1; i <= 100; ++i) {
+            Vec3 next = range_launch(arc, side, i * SWING_POWER_CAP / 100, 0).v;
+            CHECK(hypot(next.y, next.z) > hypot(previous.y, previous.z),
+                  "launch speed increases at %d%% (arc %d side %d)", i, a, s);
+            previous = next;
+        }
+        const double eps = 1e-5;
+        Vec3 lo = range_launch(arc, side, .76 - eps, 0).v;
+        Vec3 at = range_launch(arc, side, .76, 0).v;
+        Vec3 hi = range_launch(arc, side, .76 + eps, 0).v;
+        double left = hypot(at.y, at.z) - hypot(lo.y, lo.z);
+        double right = hypot(hi.y, hi.z) - hypot(at.y, at.z);
+        CHECK(left > 0 && right > 0 && left + right < 1e-4 && fabs(right - left) < 1e-7,
+              "launch speed is smooth at 0.76 (arc %d side %d)", a, s);
     }
 }
 
@@ -694,6 +733,95 @@ static void remote_buttons(double e, double pitch, double roll, uint32_t buttons
 }
 static void tap(uint32_t button) { remote_buttons(0, 0, 0, button); remote_buttons(0, 0, 0, 0); }
 
+static void tap_channel(unsigned channel, uint32_t button) {
+    remote_feed_channel(channel, 0, 0, 0, button);
+    remote_feed_channel(channel, 0, 0, 0, 0);
+}
+
+static void test_two_player_remote_routing(void) {
+    boot(140, NULL);
+    input_connection(&input, 0, false); drain();
+    tap_channel(1, INPUT_TWO);
+    CHECK(game.ui == UI_TITLE && !game.connect_prompt, "Remote 2 confirms strap even if Remote 1 disconnected");
+    input_connection(&input, 0, true);
+    tap_channel(1, INPUT_DOWN);
+    tap_channel(1, INPUT_A);
+    CHECK(game.ui == UI_NONE && !game.practice && !game.vs_cpu, "Remote 2 starts 2 PLAYER");
+    game.first = 1;
+    frames(60);
+    CHECK(game.phase == PH_AIM && input.active_slot == 1 && input.channels[1] == 1,
+          "the game assigns the Blue turn to Remote 2");
+    tap_channel(0, INPUT_RIGHT);
+    tap_channel(0, INPUT_HOME);
+    CHECK(game.position[1] == 0 && input.slots[1].stance == 0 && !game.paused,
+          "Remote 1 cannot steer or pause Blue's turn");
+    tap_channel(1, INPUT_RIGHT);
+    frames(5);
+    CHECK(game.position[1] == SWING_STEP, "Remote 2 steers Blue's bag");
+
+    tap_channel(1, INPUT_HOME);
+    CHECK(game.ui == UI_PAUSE, "Remote 2 pauses the game");
+    tap_channel(1, INPUT_DOWN);
+    tap_channel(1, INPUT_DOWN);
+    CHECK(input.hand_option && input.hand_slot == 1, "Remote 2 focuses BLUE HAND");
+    tap_channel(0, INPUT_LEFT);
+    tap_channel(0, INPUT_A);
+    CHECK(!game.save.profile[1].left_handed, "Remote 1 cannot edit Blue's hand with LEFT or A");
+    tap_channel(1, INPUT_LEFT);
+    CHECK(game.save.profile[1].left_handed && !game.save.profile[0].left_handed,
+          "Remote 2 selects LEFT HAND for Blue only");
+    tap_channel(1, INPUT_A);
+    CHECK(!game.save.profile[1].left_handed, "Remote 2 toggles BLUE HAND with A");
+    tap_channel(1, INPUT_B);
+    frames(1);
+    CHECK(game.ui == UI_NONE && input.active_slot == 1 && !input.paused,
+          "Remote 2 resumes its own turn");
+
+    input_connection(&input, 1, false); drain();
+    CHECK(game.connect_prompt && game.connect_remote == 2 && game.connect_offer_reassign,
+          "Blue's lost Remote shows CONNECT REMOTE 2 with the reassignment option");
+    tap_channel(0, INPUT_A);
+    frames(1);
+    CHECK(!game.connect_prompt && input.channels[1] == 0 && game.pass_and_play,
+          "Remote 1 confirms pass-and-play explicitly");
+}
+
+static void test_calibration_restores_remote_during_flight(void) {
+    for (int disconnected = 0; disconnected <= 1; disconnected++) {
+        boot(140, NULL);
+        game_start(&game, false, false, false);
+        game.first = 0;
+        frames(60);
+        feed_still(0, false);
+        CHECK(game_throw(&game, .60, 0, 0), "Red launches before opening SET POWER");
+        frames(1);
+        tap_channel(0, INPUT_HOME);
+        game_menu_select(&game, MI_SETTINGS);
+        game.menu.sel = menu_index(MI_SETPOWER_BLUE);
+
+        tap_channel(0, INPUT_A);
+        CHECK(game.ui == UI_SETTINGS && input.active_slot == 0, "Red cannot start BLUE SET POWER with both Remotes present");
+        tap_channel(1, INPUT_A);
+        CHECK(game.ui == UI_SETPOWER && input.active_slot == 1 && input.calibrating, "Blue starts its own SET POWER");
+        if (disconnected) input_connection(&input, 0, false);
+        tap_channel(1, INPUT_HOME);
+        CHECK(game.ui == UI_SETTINGS && input.active_slot == 0 && !input.calibrating && !game.connect_prompt,
+              "SET POWER restores the original owner without interrupting Red's paused flight");
+        tap_channel(1, INPUT_B);
+        tap_channel(1, INPUT_A);
+        Vec3 before = game.bags[0].p;
+        frames(3);
+        CHECK(game.ui == UI_NONE && game.phase == PH_FLYING && game.bags[0].p.z < before.z && !game.connect_prompt,
+              "either Remote can resume the flight from the shared pause menu");
+        if (!disconnected) {
+            tap_channel(1, INPUT_HOME);
+            CHECK(!game.paused, "Blue's Remote does not keep flight ownership after SET POWER");
+            tap_channel(0, INPUT_HOME);
+            CHECK(game.paused && game.ui == UI_PAUSE, "Red can pause its flight after Blue leaves SET POWER");
+        }
+    }
+}
+
 static void test_practice_boot_ignores_stale_b(void) {
     const struct {
         const char *name;
@@ -929,8 +1057,8 @@ static void test_swing_to_landing(void) {
     tap(INPUT_TWO); frames(10);
 }
 static void test_version_tag(void) {
-    CHECK(strcmp(BYC_VERSION, "0.1.12") == 0, "version is 0.1.12 (%s)", BYC_VERSION);
-    CHECK(strcmp(game_version_tag(), "v0.1.12") == 0, "version tag v0.1.12 (%s)", game_version_tag());
+    CHECK(strcmp(BYC_VERSION, "0.1.13") == 0, "version is 0.1.13 (%s)", BYC_VERSION);
+    CHECK(strcmp(game_version_tag(), "v0.1.13") == 0, "version tag v0.1.13 (%s)", game_version_tag());
 }
 /* 0.1.3: at 16:9 the 2D layer is 853.3 x 480 square units and the BOARD inset sits clear of the
  * beer-pong table and both players; 4:3 keeps the 0.1.2 layout. */
@@ -1049,7 +1177,9 @@ static void test_combined_arrow(void) {
         double cross = (px - sh.ox) * sh.dy - (py - sh.oy) * sh.dx;
         CHECK(fabs(cross) < 1e-6, "the arrow lies on the projected launch line (off by %g px)", cross);
         CHECK(fabs(sh.dx - sin(0.12)) > 1e-3, "which is not the raw yaw used as a screen angle");
-        arrow_shape(0, 0.05, 0.05, aspect, &lo); arrow_shape(0, 0.05, 0.5, aspect, &mid); arrow_shape(0, 0.05, 1, aspect, &full);
+        arrow_shape(0, 0.05, SWING_POWER_CAP * 0.05, aspect, &lo);
+        arrow_shape(0, 0.05, SWING_POWER_CAP * 0.5, aspect, &mid);
+        arrow_shape(0, 0.05, SWING_POWER_CAP, aspect, &full);
         CHECK(lo.length == ARROW_MIN_PX && fabs(mid.length - 0.5 * ARROW_MAX_PX) < 1e-9 && full.length == ARROW_MAX_PX, "length = power on the full-power track (%g / %g / %g px)", lo.length, mid.length, full.length);
         CHECK(lo.length < mid.length && mid.length < full.length && full.length <= 80, "soft < medium < full, and compact");
         CHECK(fabs(lo.dx - full.dx) < 1e-12 && fabs(hypot(full.ex - full.ox, full.ey - full.oy) - ARROW_MAX_PX) < 1e-9 &&
@@ -1059,6 +1189,19 @@ static void test_combined_arrow(void) {
     }
     CHECK(arrow_alpha(0, false) == 1 && arrow_alpha(ARROW_HOLD_MS, false) == 1 && arrow_alpha(ARROW_HOLD_MS + ARROW_FADE_MS / 2, false) == 0.5 &&
           arrow_alpha(ARROW_HOLD_MS + ARROW_FADE_MS, false) == 0 && arrow_alpha(99999, true) == 1, "2 s hold, 0.4 s fade; live preview never fades");
+
+    next_bag();
+    pick_height(ARC_KOBE);
+    SwingProfile sensitive = input.slots[0].profile;
+    sensitive.effort_scale = SWING_MIN_EFFORT;
+    input_set_profile(&input, 0, sensitive);
+    SwingSeen full = bowling_swing(.46, 0, true);
+    CHECK(full.live_seen && full.live_power == SWING_POWER_CAP &&
+          arrow_length(full.live_power) == ARROW_MAX_PX && swing_power_percent(full.live_power) == 100,
+          "a capped KOBE forward swing fills the live arrow and displays 100%%");
+    CHECK(full.thrown && input.stats.last_toss.power == SWING_POWER_CAP &&
+          full.power == game.last_shot_power && game_last_shot_percent(&game) == 100,
+          "a capped KOBE release preserves the controller power across all three readouts");
 }
 
 static Vec3 bag_eye_position(Vec3 world, double eye_y, double eye_z, double at_y, double at_z) {
@@ -1292,6 +1435,8 @@ int main(void) {
     test_human_throw_straight_from_stance();
     test_pause_and_disconnect();
     test_handedness_and_settings();
+    test_two_player_remote_routing();
+    test_calibration_restores_remote_during_flight();
     test_practice();
     test_two_player_soak();
     test_career();

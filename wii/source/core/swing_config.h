@@ -2,7 +2,7 @@
 #define BYC_SWING_CONFIG_H
 
 /* Suggested hardware tuning. Units are ms, g, m/s and degrees. */
-#define SWING_VERSION "bowling-grip-0.1.12"
+#define SWING_VERSION "bowling-grip-0.1.13"
 #define SWING_STATIC_G 0.10
 #define SWING_STATIC_MS 30
 #define SWING_ONSET_G 0.25
@@ -43,7 +43,7 @@
 #define SWING_DEFAULT_EFFORT 1.0
 #define SWING_MIN_EFFORT 0.35
 #define SWING_MAX_EFFORT 2.0
-#define SWING_POWER_CAP 0.76          /* calm, centered NORMAL lands 8.90 m from release */
+#define SWING_POWER_CAP 0.98          /* controller power at 100% */
 #define SWING_CAL_TOSSES 3
 #define SWING_CAL_SPREAD 0.30
 #define SWING_ROLL_DEAD_DEG 10.0
