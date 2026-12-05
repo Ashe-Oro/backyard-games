@@ -16,6 +16,14 @@ Each cell shows peak g / controller power. Values run from 0.1.12 to 0.1.13.
 
 The effort above the 1.25 g floor uses the requested 1.30 : 1.15 : 0.90 ratio. I chose a 5.35 g Normal top so the historical 4.808 g peak maps to 95% for Normal, 87% for Slider, and 100% for Kobe. The soft anchors are 47%, 55%, and 55%, and the medium anchors are 62%, 71%, and 75%. The cap of .98 preserves all three medium controller powers. Releases below 1.20 g keep the bag. Each minimum stays .08 below its soft power, and the quarter-slope knee saturates at the top anchor. The clipped contribution is still limited to 1.2 times the factory top, giving 7.062 g, 6.420 g, and 5.350 g. SET POWER retains the factory 2.40 g Normal medium anchor and the existing save version and migration.
 
+## Dec 5 swing-trace check (0.1.12 session)
+
+The `bowling-grip-0.1.12` traces arrived after the anchors were chosen. They cover 90.97 s and 11,899 rows with no rejects. Every row is from Remote 1, consistent with the silent fallback to one shared Wiimote fixed in 0.1.13.
+
+Two completed throws give a sanity check on the top end. The first ends within 2 s and only its tail is captured, with a peak of at least 5.38 g. The second runs through GRIP, BACKSWING, TURN, FORWARD, PAST BOTTOM, and DONE. It peaks at 5.976 g about 34 ms before B-up at 8.93 s (X −0.81, Y +4.88, Z +3.35 g, radial 5.83 g). Y hits the sensor's +4.88 g ceiling on both throws, so the logged peaks are lower bounds. Logged total acceleration tops out around 6 g.
+
+Both peaks map to 100% for Normal (5.350 g top) and Kobe (4.459 g top). Slider reads about 94% at 5.38 g and 100% at 5.976 g. Ashe's hardest swings can reach 100%, while an ordinary firm swing around 3–4 g lands near 80–90%. Slider's 5.885 g top is already close to the measurable ceiling, so the anchors stayed as shipped.
+
 ## Range
 
 Contact is the first deck/hole or grass contact in calm, centered Practice at 240 Hz. Contact and rest distances are measured from release. The Board spans approximately 7.78–8.98 m. Each cell shows contact / rest, in metres, from 0.1.12 to 0.1.13.
