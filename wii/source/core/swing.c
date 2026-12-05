@@ -9,10 +9,12 @@ static double degrees(double radians) { return radians*180/SWING_PI; }
 static double tip_pitch(SwingVector g) { return degrees(atan2(-g.y, hypot(g.x, g.z))); }
 
 typedef struct { double peak_g, power; } PowerPoint;
+#define POWER_FLOOR_G 1.25
+#define TOP_EFFORT_G ((5.35 - POWER_FLOOR_G) / 1.15)
 static const PowerPoint power_table[][SWING_POWER_ANCHORS] = {
-    {{1.25, .381}, {2.00, .461}, {2.70, .605}, {3.60, .683}},
-    {{1.25, .476}, {1.70, .556}, {2.40, .699}, {3.30, .758}},
-    {{1.25, .546}, {1.50, .626}, {2.20, .732}, {3.10, SWING_POWER_CAP}}
+    {{POWER_FLOOR_G, .381}, {2.00, .461}, {2.70, .605}, {POWER_FLOOR_G + 1.30 * TOP_EFFORT_G, SWING_POWER_CAP}},
+    {{POWER_FLOOR_G, .459}, {1.70, .539}, {2.40, .699}, {POWER_FLOOR_G + 1.15 * TOP_EFFORT_G, SWING_POWER_CAP}},
+    {{POWER_FLOOR_G, .459}, {1.50, .539}, {2.20, .732}, {POWER_FLOOR_G + 0.90 * TOP_EFFORT_G, SWING_POWER_CAP}}
 };
 
 static const PowerPoint *power_points(int height) {
@@ -37,6 +39,14 @@ double swing_speed(double e) {
     return isfinite(e) && e > 0 ? sqrt(SWING_RADIUS_M*SWING_GRAVITY*e) : 0;
 }
 
+double swing_power_fraction(double power) {
+    return clamp(power / SWING_POWER_CAP, 0, 1);
+}
+
+int swing_power_percent(double power) {
+    return (int)lround(100 * swing_power_fraction(power));
+}
+
 double swing_power_for_height(double peak_g, double effort_scale, int height) {
     if (!isfinite(peak_g) || peak_g < SWING_QUALIFY_G ||
         !isfinite(effort_scale) || effort_scale <= 0) return 0;
@@ -51,7 +61,6 @@ double swing_power_for_height(double peak_g, double effort_scale, int height) {
     }
 
     PowerPoint medium = points[SWING_POWER_MEDIUM], hard = points[SWING_POWER_HARD];
-    if (hard.power >= SWING_POWER_CAP) return SWING_POWER_CAP;
     double knee_slope = .25*(hard.power-medium.power)/(hard.peak_g-medium.peak_g);
     return fmin(SWING_POWER_CAP, hard.power + (effort-hard.peak_g)*knee_slope);
 }

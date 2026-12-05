@@ -1,4 +1,5 @@
 #include "arrow.h"
+#include "swing.h"
 #include <math.h>
 
 double view_ui_width(double aspect) { return aspect > 0 ? VIEW_H * aspect : VIEW_W; }
@@ -49,8 +50,7 @@ void view_board_inset(double aspect, int *x, int *y, int *w, int *h) {
 }
 
 double arrow_length(double power) {
-    double p = fmax(0, fmin(1, power));
-    return fmax(ARROW_MIN_PX, p * ARROW_MAX_PX);
+    return fmax(ARROW_MIN_PX, swing_power_fraction(power) * ARROW_MAX_PX);
 }
 
 double arrow_alpha(double age_ms, bool live) {

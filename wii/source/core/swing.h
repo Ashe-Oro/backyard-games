@@ -88,6 +88,9 @@ double swing_anchor_power(int height, SwingPowerAnchor anchor);
 double swing_medium_g(int height, double effort_scale);
 double swing_recent_peak_g(const Swing *s);
 double swing_power_for_height(double peak_g, double effort_scale, int height);
+/* Display raw throw power on the shared 0–100% scale. */
+double swing_power_fraction(double power);
+int swing_power_percent(double power);
 double swing_roll_spin(double roll_degrees, const SwingProfile *profile);
 /* require_b_up: a B already held must be let go before it can grip (pause, menus, buttons). */
 void swing_reset(Swing *s, bool require_b_up);

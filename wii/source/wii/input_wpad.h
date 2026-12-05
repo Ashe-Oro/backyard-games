@@ -19,15 +19,15 @@ typedef struct {
 typedef void (*InputWpadTraceSink)(void *user, const InputWpadTrace *row);
 typedef uint32_t (*InputWpadButtonFilter)(unsigned channel, const InputSample *sample);
 typedef struct {
-    WPADData events[2][INPUT_WPAD_EVENTS]; /* persistent WPAD registrations */
-    WPADData batch[INPUT_WPAD_EVENTS];
-    unsigned batch_count;
-    bool registered[2], have_sample[2], have_event_path[2];
-    uint64_t last_sample_ms[2];
-    uint16_t raw_low[2][3], raw_high[2][3];
-    int status[2];
-    uint64_t reports[2], dropped[2], empty_polls[2]; /* diagnostics only; none cancels a swing */
-    InputSample latest[2];
+    WPADData events[INPUT_CHANNELS][INPUT_WPAD_EVENTS]; /* persistent WPAD registrations */
+    WPADData batch[INPUT_CHANNELS][INPUT_WPAD_EVENTS];
+    unsigned batch_count[INPUT_CHANNELS];
+    bool registered[INPUT_CHANNELS], have_sample[INPUT_CHANNELS], snapshot_suppressed[INPUT_CHANNELS];
+    uint64_t last_sample_ms[INPUT_CHANNELS];
+    uint16_t raw_low[INPUT_CHANNELS][3], raw_high[INPUT_CHANNELS][3];
+    int status[INPUT_CHANNELS];
+    uint64_t reports[INPUT_CHANNELS], dropped[INPUT_CHANNELS], empty_polls[INPUT_CHANNELS];
+    InputSample latest[INPUT_CHANNELS];
     Input *input;
     InputWpadTraceSink trace;
     void *trace_user;

@@ -262,8 +262,8 @@ static void prepare_past_bottom(Input *in, Outcome *out, int height) {
 }
 
 static void peak_window_and_clip_cap(void) {
-    const double powers[]={.709173333333,.760,.760};
-    const double hard[]={3.60,3.30,3.10};
+    const double powers[]={.8532116040955631,.9283722033898305,.98};
+    const double hard[]={5.8847826086956525,5.35,4.458695652173914};
     for (int height=0;height<3;++height) {
         Input in;
         Outcome out={0};
@@ -279,9 +279,9 @@ static void peak_window_and_clip_cap(void) {
 
         out=(Outcome){0};
         prepare_past_bottom(&in,&out,height);
-        for (unsigned dt=0;dt<=100;dt+=5) {
+        for (unsigned dt=0;dt<=100;dt+=2) {
             double t=(double)dt-50;
-            double g=fmin(3.55, 5.0-.0015*t*t);
+            double g=fmin(3.55, 8.0-.00264*t*t);
             feed(&in,1010+dt,(SwingVector){0,0,g},dt<100,0);
         }
         CHECK(out.throws==1 && out.toss.clipped &&

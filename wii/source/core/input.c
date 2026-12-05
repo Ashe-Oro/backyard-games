@@ -13,25 +13,56 @@ static void emit(Input *i, InputAction action, unsigned ch, double value, SwingR
 static void action(Input *i, InputAction a, unsigned ch, double value) {
     emit(i,a,ch,value,(SwingResult){0});
 }
+static void menu_action(Input *i, InputAction action, unsigned ch) {
+    unsigned slot=i->active_slot;
+    if (ch!=input_menu_channel(i,slot) && ch==input_menu_channel(i,1-slot)) slot=1-slot;
+    InputEvent event={.action=action,.slot=slot,.channel=ch};
+    if (i->sink) i->sink(i->user,&event);
+}
+static unsigned first_connected(const Input *i, unsigned except) {
+    for (unsigned ch=0;ch<INPUT_CHANNELS;++ch)
+        if (ch!=except && i->connected[ch]) return ch;
+    return INPUT_CHANNELS;
+}
+static unsigned primary_channel(const Input *i) {
+    if (i->connected[i->channels[0]]) return i->channels[0];
+    unsigned ch=first_connected(i,INPUT_CHANNELS);
+    return ch<INPUT_CHANNELS ? ch : i->channels[0];
+}
+static void wait_for_wiimote(Input *i, unsigned slot) {
+    if (i->disconnect_pause && i->missing_slot==slot) return;
+    i->missing_slot=slot;
+    i->paused=i->disconnect_pause=true;
+    InputEvent e={.action=INPUT_CONNECT_REMOTE,.slot=slot,.channel=i->channels[slot],.value=slot+1};
+    if (i->sink) i->sink(i->user,&e);
+}
 void input_init(Input *i, InputSink sink, void *user) {
     memset(i,0,sizeof(*i));
     i->sink=sink; i->user=user; i->context=INPUT_PLAY;
+    i->channels[1]=1;
     for (unsigned s=0;s<2;++s) { i->slots[s].profile=swing_default_profile(); i->slots[s].height=1; }
     swing_reset(&i->detector,true);
 }
 void input_connection(Input *i, unsigned ch, bool connected) {
-    if (ch>=2 || i->connected[ch]==connected) return;
+    if (ch>=INPUT_CHANNELS || i->connected[ch]==connected) return;
     i->connected[ch]=connected;
     i->held[ch]=0;
     i->debug_holding[ch]=i->debug_latched[ch]=false;
     /* Unknown B state cannot satisfy the resume gate. */
     i->b_held[ch]=true;
-    if (ch!=i->channels[i->active_slot]) return;
-    input_report_loss(i);
-    if (!connected && i->context!=INPUT_DISABLED) {
-        i->paused=i->disconnect_pause=true;
-        action(i,INPUT_CONNECT_REMOTE,ch,(double)(ch+1));
+    if (connected && !i->primary_selected) {
+        i->channels[0]=ch;
+        i->primary_selected=true;
     }
+    if (connected || i->disconnect_pause) return;
+    unsigned slot=i->active_slot;
+    if (ch!=i->channels[slot]) {
+        slot=1-slot;
+        if (!i->two_player || ch!=i->channels[slot]) return;
+    }
+    if (!i->two_player && i->context!=INPUT_PLAY) return;
+    input_report_loss(i);
+    wait_for_wiimote(i,slot);
 }
 void input_report_loss(Input *i) {
     if (i->calibrating && (swing_armed(&i->detector) || i->calibration.count)) {
@@ -42,38 +73,94 @@ void input_report_loss(Input *i) {
     swing_report_gap(&i->detector);
 }
 void input_start_match(Input *i) {
-    i->channels[0]=0;
-    i->channels[1]=i->connected[1] ? 1 : 0;
+    i->two_player=i->shared=false;
+    i->channels[0]=primary_channel(i);
+    i->channels[1]=input_menu_channel(i,1);
+    i->active_slot=0;
     i->paused=i->disconnect_pause=false;
     i->opening_turn=true;
-    input_next_turn(i,0);
+    input_cancel_calibration(i);
 }
-void input_next_turn(Input *i, unsigned slot) {
-    if (slot>=2) return;
+bool input_has_second(const Input *i) {
+    return first_connected(i,primary_channel(i))<INPUT_CHANNELS;
+}
+bool input_start_two_player(Input *i, bool shared) {
+    if (!shared && !input_has_second(i)) return false;
+    input_start_match(i);
+    i->two_player=true;
+    i->shared=shared;
+    if (shared) i->channels[1]=i->channels[0];
+    return true;
+}
+static void set_active_slot(Input *i, unsigned slot, bool fresh_grip) {
     if (slot!=i->active_slot) input_cancel_calibration(i);
     i->active_slot=slot;
     unsigned ch=i->channels[slot];
     /* A held or unknown B from the menu cannot grip the opening bag. Later turns
      * can use a B pressed during bag flight or a turn change. */
-    swing_cancel(&i->detector,i->opening_turn && i->b_held[ch]);
-    if (!i->connected[ch]) {
-        i->paused=i->disconnect_pause=true;
-        action(i,INPUT_CONNECT_REMOTE,ch,(double)(ch+1));
+    swing_cancel(&i->detector,(i->opening_turn || fresh_grip) && i->b_held[ch]);
+}
+void input_set_active_slot(Input *i, unsigned slot) {
+    if (slot>=2) return;
+    if (!i->two_player && i->context==INPUT_MENU)
+        i->channels[slot]=input_menu_channel(i,slot);
+    set_active_slot(i,slot,true);
+}
+void input_next_turn(Input *i, unsigned slot) {
+    if (slot>=2) return;
+    bool joined=false;
+    if (slot==1 && i->two_player && i->shared && !i->disconnect_pause &&
+        i->connected[i->channels[0]]) {
+        unsigned ch=first_connected(i,i->channels[0]);
+        if (ch<INPUT_CHANNELS) {
+            i->channels[1]=ch;
+            i->shared=false;
+            joined=true;
+        }
     }
+    set_active_slot(i,slot,joined);
+    unsigned ch=i->channels[slot];
+    if (joined) action(i,INPUT_WIIMOTE_JOINED,ch,0);
+    if (!i->connected[ch] && !i->disconnect_pause) wait_for_wiimote(i,slot);
 }
 void input_set_context(Input *i, InputContext context) {
     i->context=context;
     i->hand_option=false;
     if (context==INPUT_DISABLED && i->detector.phase==SWING_SPENT) return;
     swing_cancel(&i->detector,context!=INPUT_PLAY || i->paused ||
-                (i->opening_turn && i->b_held[i->channels[i->active_slot]]));
+                (i->b_held[i->channels[i->active_slot]] &&
+                 (i->opening_turn || i->detector.require_b_up)));
+}
+bool input_share_wiimote(Input *i) {
+    if (!i->two_player || !i->disconnect_pause) return false;
+    unsigned ch=i->channels[1-i->missing_slot];
+    if (!i->connected[ch]) return false;
+    i->channels[i->missing_slot]=ch;
+    i->shared=true;
+    return true;
 }
 bool input_resume(Input *i) {
+    bool reconnecting=i->disconnect_pause;
+    if (reconnecting) {
+        unsigned slot=i->missing_slot;
+        unsigned ch=i->channels[slot];
+        if (!i->connected[ch]) {
+            unsigned except=i->two_player && !i->shared ? i->channels[1-slot] : INPUT_CHANNELS;
+            ch=first_connected(i,except);
+        }
+        if (ch==INPUT_CHANNELS || i->b_held[ch]) return false;
+        i->channels[slot]=ch;
+        if (i->two_player && i->shared) i->channels[1-slot]=ch;
+        if (i->two_player && !i->connected[i->channels[1-slot]]) {
+            wait_for_wiimote(i,1-slot);
+            return false;
+        }
+    }
     unsigned ch=i->channels[i->active_slot];
-    if (!i->connected[ch] || i->b_held[ch]) return false;
+    if (!i->connected[ch] || (!reconnecting && i->b_held[ch])) return false;
     i->paused=i->disconnect_pause=false;
     i->hand_option=false;
-    swing_cancel(&i->detector,false); /* B is known up here: the next press grips */
+    swing_cancel(&i->detector,i->b_held[ch]); /* an unaffected Wiimote must release a canceled grip */
     return true;
 }
 bool input_set_profile(Input *i, unsigned slot, SwingProfile p) {
@@ -105,6 +192,16 @@ bool input_focus_hand(Input *i, unsigned slot) {
     return true;
 }
 void input_blur_hand(Input *i) { i->hand_option=false; }
+unsigned input_menu_channel(const Input *i, unsigned slot) {
+    if (i->two_player && slot<2) return i->channels[slot];
+    unsigned primary=primary_channel(i);
+    if (slot==1) {
+        unsigned second=first_connected(i,primary);
+        if (second<INPUT_CHANNELS) return second;
+    }
+    /* With one Wiimote, players can still set up both profiles. */
+    return primary;
+}
 static void debug_chord(Input *i, unsigned ch, const InputSample *p, uint32_t *pressed) {
     const uint32_t chord=INPUT_ONE|INPUT_TWO;
     if ((p->buttons&(chord|INPUT_B))!=chord) {
@@ -147,7 +244,7 @@ unsigned input_largest_gap(const Input *i) {
     return i->stats.gap_ms>i->stats.window_gap_ms ? i->stats.gap_ms : i->stats.window_gap_ms;
 }
 void input_feed(Input *i, unsigned ch, const InputSample *p) {
-    if (ch>=2 || !i->connected[ch]) return;
+    if (ch>=INPUT_CHANNELS || !i->connected[ch]) return;
     if (ch==i->channels[i->active_slot]) track_stats(i,p);
     uint32_t pressed=0;
     if (p->buttons_valid) {
@@ -156,32 +253,35 @@ void input_feed(Input *i, unsigned ch, const InputSample *p) {
         i->b_held[ch]=(p->buttons & INPUT_B)!=0;
         debug_chord(i,ch,p,&pressed);
     }
-    /* The slot-2 disconnect prompt offers A: USE REMOTE 1 even while channel 1 is absent. */
-    if (i->disconnect_pause && i->active_slot==1 && ch==0 && (pressed & INPUT_A)) {
-        i->channels[1]=0;
-        (void)input_resume(i);
-        return;
-    }
     /* Menus (strap, title, pause): A or 2 confirms, from any connected remote. No IR required. */
-    if ((i->context==INPUT_MENU || i->paused) && !i->disconnect_pause) {
-        if (i->hand_option && (pressed & (INPUT_LEFT|INPUT_RIGHT))) {
+    if (i->context==INPUT_MENU || i->paused || i->disconnect_pause) {
+        if (i->two_player && !i->disconnect_pause && ch!=i->channels[0] && ch!=i->channels[1]) return;
+        if (!i->disconnect_pause && i->hand_option && (pressed & (INPUT_LEFT|INPUT_RIGHT))) {
             unsigned slot_index=i->hand_slot;
-            SwingProfile profile=i->slots[slot_index].profile;
-            profile.left_handed=(pressed & INPUT_LEFT)!=0;
-            (void)input_set_profile(i,slot_index,profile);
-            input_cancel_calibration(i);
-            InputEvent event={.action=INPUT_PROFILE_CHANGED,.slot=slot_index,.channel=ch,
-                              .value=profile.left_handed};
-            if (i->sink) i->sink(i->user,&event);
+            if (ch==input_menu_channel(i,slot_index)) {
+                SwingProfile profile=i->slots[slot_index].profile;
+                profile.left_handed=(pressed & INPUT_LEFT)!=0;
+                (void)input_set_profile(i,slot_index,profile);
+                input_cancel_calibration(i);
+                InputEvent event={.action=INPUT_PROFILE_CHANGED,.slot=slot_index,.channel=ch,
+                                  .value=profile.left_handed};
+                if (i->sink) i->sink(i->user,&event);
+            }
             pressed &= ~(INPUT_LEFT|INPUT_RIGHT);
         }
-        if (pressed & (INPUT_A|INPUT_TWO)) action(i,INPUT_CONFIRM,ch,0);
+        if (pressed & (INPUT_A|INPUT_TWO)) menu_action(i,INPUT_CONFIRM,ch);
         const uint32_t masks[]={INPUT_B,INPUT_UP,INPUT_DOWN,INPUT_LEFT,INPUT_RIGHT,INPUT_MINUS,INPUT_PLUS};
         const InputAction actions[]={INPUT_BACK,INPUT_NAV_UP,INPUT_NAV_DOWN,
                                     INPUT_NAV_LEFT,INPUT_NAV_RIGHT,INPUT_ADJUST_MINUS,INPUT_ADJUST_PLUS};
         for (unsigned n=0;n<sizeof(masks)/sizeof(masks[0]);++n)
-            if (pressed & masks[n]) action(i,actions[n],ch,0);
-        if (ch!=i->channels[i->active_slot] && !(pressed & INPUT_HOME) && !(pressed & INPUT_ONE)) return;
+            if (pressed & masks[n]) menu_action(i,actions[n],ch);
+        if (pressed & INPUT_HOME) {
+            i->paused=true;
+            swing_cancel(&i->detector,true);
+            menu_action(i,INPUT_PAUSE,ch);
+        }
+        if (i->disconnect_pause) return;
+        if (ch!=i->channels[i->active_slot] || (pressed & INPUT_HOME)) return;
     }
     if (ch!=i->channels[i->active_slot]) return;
     InputSlot *slot=&i->slots[i->active_slot];

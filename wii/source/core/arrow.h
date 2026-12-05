@@ -36,7 +36,7 @@
 typedef struct {
     double ox, oy;        /* bag/stance on screen */
     double dx, dy;        /* unit screen direction of the launch bearing */
-    double length;        /* coloured shaft: max(ARROW_MIN_PX, power * ARROW_MAX_PX) */
+    double length;        /* coloured shaft, scaled by power fraction with a visibility floor */
     double tx, ty;        /* shaft tip */
     double ex, ey;        /* end of the faint full-power track */
 } ArrowShape;
@@ -61,7 +61,7 @@ void view_board_inset(double aspect, int *x, int *y, int *w, int *h);
 double arrow_length(double power);
 /* 1 while live or within the hold, then a linear fade to 0 over ARROW_FADE_MS. */
 double arrow_alpha(double age_ms, bool live);
-/* release_x: stance x at release height; yaw: launch yaw (atan2(v.x, -v.z)); power: 0..1. */
+/* release_x: stance x at release height; yaw: launch yaw (atan2(v.x, -v.z)); power: raw throw power. */
 bool arrow_shape(double release_x, double yaw, double power, double aspect, ArrowShape *out);
 
 #endif

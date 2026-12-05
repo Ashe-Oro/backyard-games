@@ -9,6 +9,18 @@ Releases are tagged `kinhank-vX.Y.Z`. The version source is `VERSION` in
 `kinhank/Makefile`, which must match this file. This target uses the same
 game disc as the original Wii build and adds Dolphin `GameSettings`.
 
+## [0.1.13] - 2026-12-05
+
+### Changed
+
+- Full power takes a harder swing. In calm play, soft throws reach the front of the Board, medium throws can find the hole, and full power carries about a metre past the back edge.
+
+### Fixed
+
+- In 2 PLAYER, the game used to probe only WPAD channels 0 and 1 and silently start with one shared Wiimote if channel 1 was unavailable. It now checks all four DolphinBar slots and gives each player their own Wiimote for throws and player settings. With one Wiimote, choose **Connect second Wiimote** and press **1+2** on it, or choose **Play 2 players with one Wiimote**.
+- If a second Wiimote connects during shared play, it takes over on Player 2's next turn. If an assigned Wiimote disconnects, the game pauses, cancels the current swing and keeps the bag and score. Reconnect the Wiimote or choose to share the connected one.
+- The live power arrow reaches its full height at 100%. The arrow, LAST SHOT and the 1+2 overlay use the same power scale.
+
 ## [0.1.12] - 2026-11-26
 
 ### Fixed
