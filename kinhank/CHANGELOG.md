@@ -17,7 +17,8 @@ game disc as the original Wii build and adds Dolphin `GameSettings`.
 
 ### Fixed
 
-- In 2 PLAYER, each player gets their own Remote for throws and player settings. The game used to assign Remote 1 to both players if Remote 2 was still connecting when the match started. The connection prompt now lets you wait for Remote 2 or choose to share Remote 1.
+- In 2 PLAYER, the game used to probe only WPAD channels 0 and 1 and silently start with one shared Wiimote if channel 1 was unavailable. It now checks all four DolphinBar slots and gives each player their own Wiimote for throws and player settings. With one Wiimote, choose **Connect second Wiimote** and press **1+2** on it, or choose **Play 2 players with one Wiimote**.
+- If a second Wiimote connects during shared play, it takes over on Player 2's next turn. If an assigned Wiimote disconnects, the game pauses, cancels the current swing and keeps the bag and score. Reconnect the Wiimote or choose to share the connected one.
 - The live power arrow reaches its full height at 100%. The arrow, LAST SHOT and the 1+2 overlay use the same power scale.
 
 ## [0.1.12] - 2026-11-26

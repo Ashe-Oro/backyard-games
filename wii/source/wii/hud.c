@@ -109,7 +109,7 @@ static void turn_banner(const Game *g) {
     else snprintf(buf, sizeof buf, "%s'S THROW", t ? "BLUE" : "RED");
     float cx = hud_board_view_visible(g) ? (UI_CX + 76) : UI_CX;   /* arcade.css #turn {left:200px; top:112px} */
     gfx_text_center_shadow(cx, 106, 2, rgb(t ? BLUE : RED), buf);
-    if (g->pass_and_play && g->phase == PH_AIM) gfx_text_center_shadow(cx, 140, 1, rgb(CREAM), "PASS THE REMOTE");
+    if (g->pass_and_play && g->phase == PH_AIM) gfx_text_center_shadow(cx, 140, 1, rgb(CREAM), "Pass the Wiimote");
 }
 
 static void callout(const Game *g) {
@@ -121,7 +121,7 @@ static void callout(const Game *g) {
 }
 
 static void power_gauge(const Game *g) {
-    if (!g->last_shot || game_menu_screen(g) || g->connect_prompt) return;
+    if (!g->last_shot || game_menu_screen(g)) return;
     /* The upper-right space clears the turn banner even at 4:3. Wind and diagnostics sit below. */
     const float w = gfx_aspect > 1.5 ? 168 : 124, h = 46, x = UI_W - 20 - w, y = 94;
     const int percent = game_last_shot_percent(g);
@@ -146,7 +146,7 @@ static void line2(float x0, float y0, float x1, float y1, float half, float nx, 
     gfx_tri2(x0 + nx * half, y0 + ny * half, x1 - nx * half, y1 - ny * half, x0 - nx * half, y0 - ny * half, c);
 }
 static void shot_arrow(const Game *g) {
-    if (!g->arrow_on || game_menu_screen(g) || g->connect_prompt) return;
+    if (!g->arrow_on || game_menu_screen(g)) return;
     ArrowShape s;
     if (!arrow_shape(g->arrow_x, g->arrow_yaw, g->arrow_power, gfx_aspect, &s)) return;
     float a = (float)arrow_alpha(g->arrow_age_ms, g->arrow_live);
@@ -411,6 +411,29 @@ static void panel(const Game *g) {
     }
 }
 
+static void wiimote_prompt(const Game *g) {
+    const float w = 420, h = 156, x = UI_CX - w / 2, y = 240 - h / 2;
+    const char *share = game_connect_option_label(g, 1);
+    char title[32];
+    if (g->connect_at_start) snprintf(title, sizeof title, "2 PLAYER");
+    else snprintf(title, sizeof title, "CONNECT Wiimote %u", g->connect_player);
+    gfx_rect(0, 0, UI_W, 480, rgba(0x000000, 0x50));
+    card(x, y, w, h);
+    gfx_text_center(UI_CX, y + 16, 2, rgb(GOLD), title);
+    if (g->connect_waiting || !share) {
+        gfx_text_center(UI_CX, y + 64, 1, rgb(CREAM), "Press 1+2 on the Wiimote.");
+        if (g->connect_at_start || share) gfx_text_center(UI_CX, y + 120, 1, rgb(GOLD), "B: Back");
+        return;
+    }
+    for (unsigned option = 0; option < 2; option++) {
+        const float oy = y + 59 + option * 24;
+        const bool selected = option == g->connect_option;
+        if (selected) gfx_rect(x + 24, oy - 3, w - 48, 22, rgb(GOLD));
+        gfx_text_center(UI_CX, oy, 1, rgb(selected ? INK : CREAM), game_connect_option_label(g, option));
+    }
+    gfx_text_center(UI_CX, y + 120, 1, rgb(GOLD), g->connect_at_start ? "A: Select   B: Back" : "A: Select");
+}
+
 void hud_draw(const Game *g, const Input *in) {
     gfx_begin_2d();
     bool play_hud = g->phase != PH_MENU && g->phase != PH_INTRO && g->phase != PH_CHAMPION;
@@ -425,17 +448,11 @@ void hud_draw(const Game *g, const Input *in) {
         help_legend(g, in);
         version_corner();
     }
-    if (g->ui != UI_NONE) {
+    if (g->connect_prompt) wiimote_prompt(g);
+    else if (g->ui != UI_NONE) {
         if (g->ui != UI_SETPOWER) gfx_rect(0, 0, UI_W, 480, rgba(0x000000, 0x50));
         panel(g);
     } else if (g->phase == PH_MENU) panel(g);
-    if (g->connect_prompt) {
-        float w = 360, h = g->connect_offer_reassign ? 96 : 72, x = UI_CX - w / 2, y = 200;
-        card(x, y, w, h);
-        char buf[32]; snprintf(buf, sizeof buf, "CONNECT REMOTE %u", g->connect_remote);
-        gfx_text_center(UI_CX, y + 14, 2, rgb(GOLD), buf);
-        if (g->connect_offer_reassign) gfx_text_center(UI_CX, y + 58, 1, rgb(CREAM), "A: USE REMOTE 1");
-    }
 }
 
 enum { DEBUG_LINE_HEIGHT = 16, DEBUG_LINES = 12 };
@@ -457,7 +474,7 @@ static void draw_wiimote_cal(float x, float y, unsigned remote, const HudWiimote
         {"LEAN", "LEAN UPRIGHT TIP 30 DEG TOWARD TV", "EXPECT Y-0.87 AND Z+/-0.50", {0, -0.866, 0.50}},
     };
     char line[64];
-    snprintf(line, sizeof line, "POSE CALIBRATION  REMOTE %u", remote);
+    snprintf(line, sizeof line, "POSE CALIBRATION  Wiimote %u", remote);
     debug_line(x, &y, GOLD, line);
     debug_line(x, &y, CREAM, "A CAPTURE   LEFT/RIGHT POSE   2 LIVE");
     debug_line(x, &y, CREAM, "POSE     X     Y     Z    |G| AXIS");

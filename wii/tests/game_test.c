@@ -264,12 +264,12 @@ static void test_pause_and_disconnect(void) {
     CHECK(game.ui == UI_NONE && !game.paused, "RESUME");
     frames(400);
     while (game.phase != PH_AIM) frames(1);
-    /* The turn's Remote disconnects: pause, prompt, resume after reconnect + B up. */
+    /* The turn's Wiimote disconnects: pause, prompt, resume after reconnect + B up. */
     int t = game_thrower(&game);
     input_connection(&input, input.channels[t], false); drain();
-    CHECK(game.connect_prompt && game.connect_remote == input.channels[t] + 1, "CONNECT REMOTE %u prompt", game.connect_remote);
+    CHECK(game.connect_prompt && game.connect_player == (unsigned)t + 1, "CONNECT Wiimote %u prompt", game.connect_player);
     int bags_before = game.nbags;
-    CHECK(!game_throw(&game, 0.7, 0, 0) && game.nbags == bags_before && game.phase == PH_AIM, "no throw while the CONNECT REMOTE prompt freezes play");
+    CHECK(!game_throw(&game, 0.7, 0, 0) && game.nbags == bags_before && game.phase == PH_AIM, "no throw while the Wiimote prompt freezes play");
     frames(30);
     CHECK(game.connect_prompt, "stays paused while disconnected");
     input_connection(&input, input.channels[t], true); drain();
@@ -311,6 +311,7 @@ static void test_handedness_and_settings(void) {
     game.menu.sel = menu_index(MI_RESET_SETTINGS); event(INPUT_CONFIRM, 0);
     CHECK(!input.slots[0].profile.left_handed && !game.save.wind_on && input.slots[0].profile.spin_strength == 1, "RESET SETTINGS");
     /* pause menu exposes HAND too */
+    input_connection(&input, 1, true);
     game_start(&game, false, false, false);
     event(INPUT_PAUSE, 0);
     CHECK(menu_index(MI_HAND_RED) >= 0 && menu_index(MI_HAND_BLUE) >= 0, "pause offers RED HAND and BLUE HAND");
@@ -673,7 +674,7 @@ static void test_unlimited_practice(void) {
 /* Physical reports through the real input and game update routes. */
 typedef struct { bool live_seen, thrown; double live_yaw, live_power, live_x, yaw, power, bag_yaw, back_live; } SwingSeen;
 
-static SwingSeen drive_bowling(const BowlingTrace *trace, double release_pitch, uint32_t noise, Bag *launch) {
+static SwingSeen drive_bowling_channel(unsigned ch, const BowlingTrace *trace, double release_pitch, uint32_t noise, Bag *launch) {
     SwingSeen seen={0};
     int bags=game.nbags;
     double release=bowling_release(trace);
@@ -688,7 +689,7 @@ static SwingSeen drive_bowling(const BowlingTrace *trace, double release_pitch, 
         uint32_t buttons=(held ? INPUT_B : 0) | ((tick/10)%2 ? noise : 0);
         InputSample report={.motion={.ms=(now_ms+=10),.g=g,.accel_valid=true},
             .buttons=buttons,.buttons_valid=true};
-        input_feed(&input,0,&report); drain();
+        input_feed(&input,ch,&report); drain();
         if (game.nbags==bags+1) {
             const Bag *b=&game.bags[game.nbags-1];
             if (launch) *launch=*b;
@@ -704,6 +705,10 @@ static SwingSeen drive_bowling(const BowlingTrace *trace, double release_pitch, 
         }
     }
     return seen;
+}
+
+static SwingSeen drive_bowling(const BowlingTrace *trace, double release_pitch, uint32_t noise, Bag *launch) {
+    return drive_bowling_channel(0, trace, release_pitch, noise, launch);
 }
 
 static SwingSeen bowling_swing(double forward_s, double lateral, bool release) {
@@ -742,51 +747,178 @@ static void test_two_player_remote_routing(void) {
     boot(140, NULL);
     input_connection(&input, 0, false); drain();
     tap_channel(1, INPUT_TWO);
-    CHECK(game.ui == UI_TITLE && !game.connect_prompt, "Remote 2 confirms strap even if Remote 1 disconnected");
-    input_connection(&input, 0, true);
-    tap_channel(1, INPUT_DOWN);
-    tap_channel(1, INPUT_A);
-    CHECK(game.ui == UI_NONE && !game.practice && !game.vs_cpu, "Remote 2 starts 2 PLAYER");
+    CHECK(game.ui == UI_TITLE && !game.connect_prompt, "slot 2 Wiimote confirms strap even if slot 1 is empty");
+    boot(140, NULL);
+    tap_channel(0, INPUT_TWO);
+    input_connection(&input, 1, false);
+    input_connection(&input, 3, true);
+    tap_channel(3, INPUT_DOWN);
+    tap_channel(3, INPUT_A);
+    CHECK(game.ui == UI_NONE && !game.practice && !game.vs_cpu, "slot 4 Wiimote starts 2 PLAYER");
     game.first = 1;
     frames(60);
-    CHECK(game.phase == PH_AIM && input.active_slot == 1 && input.channels[1] == 1,
-          "the game assigns the Blue turn to Remote 2");
+    CHECK(game.phase == PH_AIM && input.active_slot == 1 && input.channels[1] == 3,
+          "the game assigns the Blue turn to the slot 4 Wiimote");
     tap_channel(0, INPUT_RIGHT);
     tap_channel(0, INPUT_HOME);
     CHECK(game.position[1] == 0 && input.slots[1].stance == 0 && !game.paused,
-          "Remote 1 cannot steer or pause Blue's turn");
-    tap_channel(1, INPUT_RIGHT);
+          "P1's Wiimote cannot steer or pause Blue's turn");
+    tap_channel(3, INPUT_RIGHT);
     frames(5);
-    CHECK(game.position[1] == SWING_STEP, "Remote 2 steers Blue's bag");
+    CHECK(game.position[1] == SWING_STEP, "P2's Wiimote steers Blue's bag");
 
-    tap_channel(1, INPUT_HOME);
-    CHECK(game.ui == UI_PAUSE, "Remote 2 pauses the game");
-    tap_channel(1, INPUT_DOWN);
-    tap_channel(1, INPUT_DOWN);
-    CHECK(input.hand_option && input.hand_slot == 1, "Remote 2 focuses BLUE HAND");
+    tap_channel(3, INPUT_HOME);
+    CHECK(game.ui == UI_PAUSE, "P2's Wiimote pauses the game");
+    tap_channel(3, INPUT_DOWN);
+    tap_channel(3, INPUT_DOWN);
+    CHECK(input.hand_option && input.hand_slot == 1, "P2's Wiimote focuses BLUE HAND");
     tap_channel(0, INPUT_LEFT);
     tap_channel(0, INPUT_A);
-    CHECK(!game.save.profile[1].left_handed, "Remote 1 cannot edit Blue's hand with LEFT or A");
-    tap_channel(1, INPUT_LEFT);
+    CHECK(!game.save.profile[1].left_handed, "P1's Wiimote cannot edit Blue's hand with LEFT or A");
+    tap_channel(3, INPUT_LEFT);
     CHECK(game.save.profile[1].left_handed && !game.save.profile[0].left_handed,
-          "Remote 2 selects LEFT HAND for Blue only");
-    tap_channel(1, INPUT_A);
-    CHECK(!game.save.profile[1].left_handed, "Remote 2 toggles BLUE HAND with A");
-    tap_channel(1, INPUT_B);
+          "P2's Wiimote selects LEFT HAND for Blue only");
+    tap_channel(3, INPUT_A);
+    CHECK(!game.save.profile[1].left_handed, "P2's Wiimote toggles BLUE HAND with A");
+    tap_channel(3, INPUT_LEFT);
+    tap_channel(3, INPUT_B);
     frames(1);
     CHECK(game.ui == UI_NONE && input.active_slot == 1 && !input.paused,
-          "Remote 2 resumes its own turn");
+          "P2's Wiimote resumes its own turn");
 
-    input_connection(&input, 1, false); drain();
-    CHECK(game.connect_prompt && game.connect_remote == 2 && game.connect_offer_reassign,
-          "Blue's lost Remote shows CONNECT REMOTE 2 with the reassignment option");
-    tap_channel(0, INPUT_A);
-    frames(1);
-    CHECK(!game.connect_prompt && input.channels[1] == 0 && game.pass_and_play,
-          "Remote 1 confirms pass-and-play explicitly");
+    BowlingTrace stroke = bowling_trace();
+    stroke.twist_deg = 40;
+    stroke.lateral_g = .08;
+    CHECK(!drive_bowling_channel(0, &stroke, NAN, 0, NULL).thrown && game.nbags == 0,
+          "P1's Wiimote cannot throw during P2's turn");
+    Bag blue = {0}, red = {0};
+    CHECK(drive_bowling_channel(3, &stroke, NAN, 0, &blue).thrown && blue.team == 1,
+          "P2's assigned Wiimote throws Blue's bag");
+    next_bag();
+    CHECK(drive_bowling_channel(0, &stroke, NAN, 0, &red).thrown && red.team == 0,
+          "P1's assigned Wiimote throws Red's bag");
+    CHECK(fabs(red.english) > .01 && fabs(red.english + blue.english) < 1e-9,
+          "one identical Wiimote twist gives opposite curl for P1 right hand and P2 left hand");
 }
 
-static void test_calibration_restores_remote_during_flight(void) {
+static void choose_two_player_with_one_wiimote(void) {
+    tap_channel(0, INPUT_DOWN);
+    tap_channel(0, INPUT_A);
+    tap_channel(0, INPUT_DOWN);
+    tap_channel(0, INPUT_A);
+    frames(1);
+}
+
+static void test_two_player_wiimote_prompt(void) {
+    boot(140, NULL);
+    tap_channel(0, INPUT_A);
+    input_connection(&input, 1, false);
+    tap_channel(0, INPUT_DOWN);
+    tap_channel(0, INPUT_A);
+    CHECK(game.phase == PH_MENU && game.connect_prompt && game.connect_at_start && !input.two_player,
+          "2 PLAYER with one Wiimote opens a choice before starting the match");
+    const char *connect = game_connect_option_label(&game, 0);
+    const char *share = game_connect_option_label(&game, 1);
+    CHECK(connect && share && !strcmp(connect, "Connect second Wiimote") &&
+          !strcmp(share, "Play 2 players with one Wiimote"), "the choice uses the requested Wiimote wording");
+    tap_channel(0, INPUT_A);
+    frames(90);
+    CHECK(game.connect_waiting && game.phase == PH_MENU && game.nbags == 0,
+          "Connect second Wiimote waits without starting a round");
+    tap_channel(0, INPUT_B);
+    CHECK(game.ui == UI_TITLE && !game.connect_prompt, "B goes back to the title while waiting");
+    tap_channel(0, INPUT_A);
+    tap_channel(0, INPUT_A);
+    input_connection(&input, 2, true);
+    frames(1);
+    CHECK(game.phase == PH_WAIT && !game.connect_prompt && !game.pass_and_play && input.channels[1] == 2,
+          "a second Wiimote in slot 3 starts the match automatically");
+
+    boot(140, NULL);
+    tap_channel(0, INPUT_A);
+    input_connection(&input, 1, false);
+    choose_two_player_with_one_wiimote();
+    CHECK(game.phase == PH_WAIT && !game.connect_prompt && game.pass_and_play && input.channels[0] == input.channels[1],
+          "Play 2 players with one Wiimote explicitly starts a shared match");
+    game.first = 1;
+    next_bag();
+    CHECK(game_thrower(&game) == 1 && input.active_slot == 1, "P2 takes the opening turn with the shared Wiimote");
+    feed_still(0, true);
+    CHECK(swing_armed(&input.detector), "the shared Wiimote starts P2's swing");
+    input_connection(&input, 3, true);
+    frames(1);
+    CHECK(game.pass_and_play && input.channels[1] == 0 && swing_armed(&input.detector),
+          "a newly connected Wiimote leaves P2's ongoing swing on the shared Wiimote");
+    feed_still(0, false);
+    tap_channel(0, INPUT_HOME);
+    tap_channel(0, INPUT_A);
+    frames(1);
+    CHECK(game.pass_and_play && input.channels[1] == 0, "resuming the same P2 turn preserves its Wiimote");
+    BowlingTrace stroke = bowling_trace();
+    CHECK(!drive_bowling_channel(3, &stroke, NAN, 0, NULL).thrown && game.nbags == 0,
+          "the late entrant cannot throw during the old P2 turn");
+    CHECK(drive_bowling_channel(0, &stroke, NAN, 0, NULL).thrown, "the shared Wiimote finishes the old P2 turn");
+    next_bag();
+    CHECK(game_thrower(&game) == 0 && game.pass_and_play && game_throw(&game, .6, 0, 0),
+          "the intervening P1 turn continues on its Wiimote");
+    next_bag();
+    CHECK(game_thrower(&game) == 1 && !game.pass_and_play && input.channels[1] == 3 &&
+          game.msg_on && !strcmp(game.msg_big, "P2 Wiimote connected"),
+          "the next P2 turn adopts the slot 4 Wiimote and shows the connection notice");
+    CHECK(drive_bowling_channel(3, &stroke, NAN, 0, NULL).thrown, "the late entrant can throw its next bag");
+}
+
+static void test_two_player_wiimote_loss(void) {
+    for (unsigned slot = 0; slot < 2; slot++) {
+        for (unsigned moved = 0; moved < 2; moved++) {
+            boot(140, NULL);
+            game_start(&game, false, false, false);
+            game.first = (int)slot;
+            frames(60);
+            game.scores[0] = 3; game.scores[1] = 2; game.inning = 4;
+            feed_still(slot, false);
+            feed_still(slot, true);
+            CHECK(swing_armed(&input.detector), "P%u grips before the dropout", slot + 1);
+            InputEvent stale = {.action = INPUT_THROW, .slot = slot, .channel = slot, .toss.power = .6};
+            sink(NULL, &stale);
+            input_connection(&input, slot, false);
+            drain();
+            CHECK(game.connect_prompt && !game.connect_at_start && game.connect_player == slot + 1 &&
+                  game_connect_option_label(&game, 1),
+                  "P%u dropout shows its Wiimote prompt and sharing choice", slot + 1);
+            CHECK(game.nbags == 0 && !swing_armed(&input.detector), "disconnect drops a queued throw and cancels the swing");
+            const unsigned ch = moved ? 2 + slot : slot;
+            input_connection(&input, ch, true);
+            feed_still(ch, true);
+            frames(1);
+            CHECK(game.connect_prompt && game.nbags == 0, "reconnect with B held stays frozen");
+            feed_still(ch, false);
+            frames(1);
+            CHECK(!game.connect_prompt && !game.pass_and_play && input.channels[slot] == ch &&
+                  input.channels[1 - slot] == 1 - slot,
+                  "P%u reconnects on slot %u while the other Wiimote keeps its assignment", slot + 1, ch + 1);
+            CHECK(game.phase == PH_AIM && game.nbags == 0 && game.k == 0 && game.inning == 4 &&
+                  game.scores[0] == 3 && game.scores[1] == 2, "resuming keeps the bag, round and score");
+            feed_still(ch, true);
+            CHECK(swing_armed(&input.detector), "P%u can grip again on the assigned Wiimote", slot + 1);
+        }
+
+        boot(140, NULL);
+        game_start(&game, false, false, false);
+        game.first = (int)slot;
+        frames(60);
+        input_connection(&input, slot, false);
+        drain();
+        tap_channel(1 - slot, INPUT_DOWN);
+        tap_channel(1 - slot, INPUT_A);
+        frames(1);
+        CHECK(!game.connect_prompt && game.pass_and_play && input.channels[slot] == 1 - slot &&
+              input.channels[1 - slot] == 1 - slot && game.phase == PH_AIM,
+              "P%u dropout can be resolved by explicitly sharing the other Wiimote", slot + 1);
+    }
+}
+
+static void test_calibration_restores_wiimote_during_flight(void) {
     for (int disconnected = 0; disconnected <= 1; disconnected++) {
         boot(140, NULL);
         game_start(&game, false, false, false);
@@ -803,7 +935,17 @@ static void test_calibration_restores_remote_during_flight(void) {
         CHECK(game.ui == UI_SETTINGS && input.active_slot == 0, "Red cannot start BLUE SET POWER with both Remotes present");
         tap_channel(1, INPUT_A);
         CHECK(game.ui == UI_SETPOWER && input.active_slot == 1 && input.calibrating, "Blue starts its own SET POWER");
-        if (disconnected) input_connection(&input, 0, false);
+        if (disconnected) {
+            input_connection(&input, 0, false);
+            drain();
+            CHECK(game.connect_prompt && game.connect_player == 1 && game.ui == UI_SETPOWER,
+                  "a P1 dropout freezes the paused world while P2 is calibrating");
+            input_connection(&input, 0, true);
+            feed_still(0, false);
+            frames(1);
+            CHECK(!game.connect_prompt && game.ui == UI_SETPOWER && input.active_slot == 1,
+                  "P1 reconnect resumes P2's calibration");
+        }
         tap_channel(1, INPUT_HOME);
         CHECK(game.ui == UI_SETTINGS && input.active_slot == 0 && !input.calibrating && !game.connect_prompt,
               "SET POWER restores the original owner without interrupting Red's paused flight");
@@ -813,12 +955,10 @@ static void test_calibration_restores_remote_during_flight(void) {
         frames(3);
         CHECK(game.ui == UI_NONE && game.phase == PH_FLYING && game.bags[0].p.z < before.z && !game.connect_prompt,
               "either Remote can resume the flight from the shared pause menu");
-        if (!disconnected) {
-            tap_channel(1, INPUT_HOME);
-            CHECK(!game.paused, "Blue's Remote does not keep flight ownership after SET POWER");
-            tap_channel(0, INPUT_HOME);
-            CHECK(game.paused && game.ui == UI_PAUSE, "Red can pause its flight after Blue leaves SET POWER");
-        }
+        tap_channel(1, INPUT_HOME);
+        CHECK(!game.paused, "Blue's Wiimote does not keep flight ownership after SET POWER");
+        tap_channel(0, INPUT_HOME);
+        CHECK(game.paused && game.ui == UI_PAUSE, "Red can pause its flight after Blue leaves SET POWER");
     }
 }
 
@@ -1436,7 +1576,9 @@ int main(void) {
     test_pause_and_disconnect();
     test_handedness_and_settings();
     test_two_player_remote_routing();
-    test_calibration_restores_remote_during_flight();
+    test_two_player_wiimote_prompt();
+    test_two_player_wiimote_loss();
+    test_calibration_restores_wiimote_during_flight();
     test_practice();
     test_two_player_soak();
     test_career();

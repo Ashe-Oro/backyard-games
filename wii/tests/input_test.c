@@ -146,7 +146,8 @@ static void input_sample(Input *i, unsigned ch, uint64_t t, uint32_t buttons, do
 static void input_ready(Input *i, Events *events, bool two) {
     *events=(Events){0}; input_init(i,sink,events);
     input_connection(i,0,true); if (two) input_connection(i,1,true);
-    input_start_match(i);
+    if (two) assert(input_start_two_player(i,false));
+    else input_start_match(i);
     for (unsigned t=0;t<=500;t+=10) input_sample(i,0,t,0,0,0);
     assert(i->detector.phase==SWING_READY);
 }
@@ -243,26 +244,82 @@ static void slots_and_disconnect_reassignment(void) {
     assert(e.events[e.count-1].action==INPUT_CONNECT_REMOTE && e.events[e.count-1].channel==1);
     input_sample(&i,0,520,0,0,0);
     input_sample(&i,0,530,INPUT_A|INPUT_B,0,0);
-    assert(i.channels[1]==0 && i.paused); /* A reassigns, held B still blocks resume. */
+    assert(i.channels[1]==1 && i.paused && !input_resume(&i));
+    assert(input_share_wiimote(&i) && i.channels[1]==0 && !input_resume(&i));
     input_sample(&i,0,540,0,0,0); assert(input_resume(&i));
     near(i.slots[1].profile.effort_scale,1.3); assert(i.slots[1].profile.left_handed);
     assert(i.detector.phase==SWING_READY);
 }
 static void pass_and_play_profile_is_slot_owned(void) {
     Input i; Events e; input_ready(&i,&e,false);
-    assert(i.channels[1]==1);
+    assert(!input_has_second(&i) && !input_start_two_player(&i,false));
+    assert(input_start_two_player(&i,true));
     SwingProfile p={1.3,.2,true}; assert(input_set_profile(&i,1,p));
     input_next_turn(&i,1);
-    assert(i.disconnect_pause && e.events[e.count-1].action==INPUT_CONNECT_REMOTE);
-    input_sample(&i,0,510,INPUT_A,0,0);
-    assert(!i.paused && i.channels[1]==0);
-    input_connection(&i,1,true);
+    input_sample(&i,0,510,0,0,0);
+    input_sample(&i,0,520,INPUT_B,0,0);
+    assert(swing_armed(&i.detector) && !i.paused && i.channels[1]==0);
+    input_connection(&i,3,true);
+    input_sample(&i,3,525,INPUT_A,0,0);
     assert(i.channels[1]==0); near(i.slots[1].profile.effort_scale,1.3);
+    assert(swing_armed(&i.detector) && !i.slots[1].sticky && !occurrences(&e,INPUT_WIIMOTE_JOINED));
     near(i.slots[0].profile.effort_scale,SWING_DEFAULT_EFFORT);
+    input_next_turn(&i,0); assert(i.shared && i.channels[0]==0);
+    input_next_turn(&i,1);
+    assert(!i.shared && i.channels[1]==3 && occurrences(&e,INPUT_WIIMOTE_JOINED)==1);
+    assert(e.events[e.count-1].slot==1 && e.events[e.count-1].channel==3);
+    assert(i.slots[1].profile.left_handed && !i.slots[0].profile.left_handed);
+}
+static void channel_selection_preserves_p1(void) {
+    for (unsigned p2=1;p2<INPUT_CHANNELS;++p2) {
+        Input i; Events e={0}; input_init(&i,sink,&e);
+        input_connection(&i,0,true); input_connection(&i,p2,true);
+        assert(input_has_second(&i) && input_start_two_player(&i,false));
+        assert(i.channels[0]==0 && i.channels[1]==p2 && !i.shared);
+    }
+    Input i; Events e={0}; input_init(&i,sink,&e);
+    input_connection(&i,3,true);
+    input_connection(&i,1,true);
+    input_start_match(&i);
+    assert(i.channels[0]==3 && input_has_second(&i));
+    input_sample(&i,3,10,0,0,0);
+    input_sample(&i,3,20,INPUT_A,0,0);
+    assert(i.slots[0].sticky && !i.two_player && !i.paused);
+    input_connection(&i,1,true); input_connection(&i,2,true);
+    assert(input_start_two_player(&i,false) && i.channels[0]==3 && i.channels[1]==1);
+}
+static void reconnect_both_slots_same_or_new_channel(void) {
+    for (unsigned slot=0;slot<2;++slot) {
+        for (unsigned different=0;different<2;++different) {
+            Input i; Events e; input_ready(&i,&e,true);
+            input_next_turn(&i,slot);
+            input_sample(&i,slot,510,0,0,0);
+            input_sample(&i,slot,520,INPUT_B,0,0);
+            assert(swing_armed(&i.detector));
+            input_connection(&i,slot,false);
+            assert(!swing_armed(&i.detector) && i.disconnect_pause);
+            assert(e.events[e.count-1].action==INPUT_CONNECT_REMOTE &&
+                e.events[e.count-1].slot==slot && e.events[e.count-1].value==slot+1);
+            unsigned ch=different ? 2+slot : slot;
+            input_sample(&i,slot,525,0,2,40);
+            assert(!input_resume(&i) && !occurrences(&e,INPUT_THROW));
+            input_connection(&i,ch,true);
+            input_sample(&i,ch,530,INPUT_B,2,40);
+            assert(!input_resume(&i));
+            input_sample(&i,ch,540,0,2,40);
+            assert(input_resume(&i) && !occurrences(&e,INPUT_THROW));
+            assert(i.channels[slot]==ch && i.channels[1-slot]==1-slot);
+        }
+    }
+}
+static void shared_wiimote_disconnect_keeps_both_slots(void) {
+    Input i; Events e; input_ready(&i,&e,false);
+    assert(input_start_two_player(&i,true));
     input_connection(&i,0,false); input_connection(&i,0,true);
     assert(!input_resume(&i));
     input_sample(&i,0,520,INPUT_B,0,0); assert(!input_resume(&i));
     input_sample(&i,0,530,0,0,0); assert(input_resume(&i));
+    assert(i.shared && i.channels[0]==0 && i.channels[1]==0);
 }
 static void input_throw_only_on_release_and_spent(void) {
     Input i; Events e; input_ready(&i,&e,false);
@@ -389,6 +446,8 @@ int main(void) {
     TEST(calibration_median_floor_clip_outlier); TEST(plus_minus_change_nothing_in_play);
     TEST(buttons_mapping_and_easing); TEST(buttons_blocked_while_b_held); TEST(menu_confirm_back_navigation);
     TEST(slots_and_disconnect_reassignment); TEST(pass_and_play_profile_is_slot_owned);
+    TEST(channel_selection_preserves_p1); TEST(reconnect_both_slots_same_or_new_channel);
+    TEST(shared_wiimote_disconnect_keeps_both_slots);
     TEST(input_throw_only_on_release_and_spent); TEST(calibration_route_does_not_throw_game_bags);
     TEST(menu_a_or_two_from_any_remote); TEST(bowling_late_release_outside_peak_window);
     TEST(debug_chord_requires_two_seconds_and_release);

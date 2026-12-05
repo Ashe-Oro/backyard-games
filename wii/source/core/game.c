@@ -65,7 +65,7 @@ Lie game_lie(const Game *g) {
     }
     return l;
 }
-bool game_menu_screen(const Game *g) { return g->ui != UI_NONE; }
+bool game_menu_screen(const Game *g) { return g->ui != UI_NONE || g->connect_prompt; }
 int game_last_shot_percent(const Game *g) {
     return swing_power_percent(g->last_shot_power);
 }
@@ -224,8 +224,33 @@ static void begin_inning(Game *g, double delay) {
     timer_add(g, T_NEXT_TURN, delay);
 }
 
-void game_start(Game *g, bool practice, bool vs_cpu, bool career) {
+static void prompt_wiimote(Game *g, bool at_start, unsigned player) {
+    g->connect_prompt = true;
+    g->connect_at_start = at_start;
+    g->connect_waiting = false;
+    g->connect_player = player;
+    g->connect_option = 0;
+    g->arrow_on = g->arrow_live = false;
+}
+
+const char *game_connect_option_label(const Game *g, unsigned option) {
+    if (option == 0) return g->connect_at_start ? "Connect second Wiimote" : "Connect Wiimote";
+    if (option != 1) return NULL;
+    if (g->connect_at_start) return "Play 2 players with one Wiimote";
+    const Input *in = g->input;
+    if (in && in->two_player && g->connect_player >= 1 && g->connect_player <= 2 &&
+        in->connected[in->channels[2 - g->connect_player]])
+        return "Play 2 players with one Wiimote";
+    return NULL;
+}
+
+static bool start_game(Game *g, bool practice, bool vs_cpu, bool career, bool shared) {
+    if (g->input) {
+        if (practice || vs_cpu) input_start_match(g->input);
+        else if (!input_start_two_player(g->input, shared)) return false;
+    }
     timers_clear(g); g->paused = false; g->resume_pending = false;
+    g->connect_prompt = false;
     g->vs_cpu = vs_cpu; g->exact = false;
     g->career_match = career;
     g->practice = practice; g->practice_throws = g->practice_in = g->practice_on = 0;
@@ -238,18 +263,22 @@ void game_start(Game *g, bool practice, bool vs_cpu, bool career) {
     g->last_shot = false; g->last_shot_power = 0;
     g->arrow_on = g->arrow_live = false; g->cpu_planning = false;
     fx(g, FX_DOG_RESET, (Vec3){0, 0, 0}, 0);
+    g->pass_and_play = shared;
     if (g->input) {
-        input_start_match(g->input);
         for (int s = 0; s < 2; s++) {
             InputSlot *is = &g->input->slots[s];
             is->stance = is->stance_from = 0;
             sync_input_slot(g, s);
         }
-        g->pass_and_play = !practice && !vs_cpu && g->input->channels[1] == g->input->channels[0];
     }
     char big[24]; snprintf(big, sizeof big, "%s THROWS FIRST", TEAM[g->first]);
     say(g, big, "", 1500);
     begin_inning(g, 900);
+    return true;
+}
+
+void game_start(Game *g, bool practice, bool vs_cpu, bool career) {
+    if (!start_game(g, practice, vs_cpu, career, false)) prompt_wiimote(g, true, 2);
 }
 
 static void next_turn(Game *g) {
@@ -477,8 +506,7 @@ static void begin_setpower(Game *g, int slot) {
     open_ui(g, UI_SETPOWER);
     if (g->input) {
         g->setpower_return_slot = g->input->active_slot;
-        if (g->phase == PH_MENU) input_start_match(g->input);
-        input_next_turn(g->input, (unsigned)slot);
+        input_set_active_slot(g->input, (unsigned)slot);
         input_set_context(g->input, INPUT_PLAY);
         g->resume_pending = true;
         input_begin_calibration(g->input);
@@ -486,11 +514,8 @@ static void begin_setpower(Game *g, int slot) {
 }
 static void end_setpower(Game *g) {
     if (g->input) {
-        if (g->phase == PH_MENU) input_start_match(g->input);
-        else {
-            input_cancel_calibration(g->input);
-            input_set_active_slot(g->input, g->setpower_return_slot);
-        }
+        input_cancel_calibration(g->input);
+        input_set_active_slot(g->input, g->setpower_return_slot);
     }
     open_ui(g, UI_SETTINGS);
 }
@@ -504,7 +529,7 @@ static void resume_play(Game *g) {
     g->ui = UI_NONE; g->pause_return = UI_NONE;
     /* SET POWER from the pause menu may have moved the input layer to another slot. */
     int t = game_thrower(g);
-    if (g->input && g->phase == PH_AIM && game_is_human(g, t)) input_next_turn(g->input, (unsigned)t);
+    if (g->input && g->phase == PH_AIM && game_is_human(g, t)) input_set_active_slot(g->input, (unsigned)t);
 }
 static void pause_game(Game *g) {
     if (g->phase == PH_MENU || g->phase == PH_INTRO || g->phase == PH_CHAMPION) return;
@@ -617,12 +642,42 @@ static bool owns_menu_item(const Game *g, MenuItemId id, unsigned channel) {
     }
 }
 
+static void connect_input(Game *g, InputAction action) {
+    switch (action) {
+    case INPUT_BACK: case INPUT_PAUSE:
+        if (g->connect_at_start) {
+            g->connect_prompt = false;
+            g->resume_pending = true;
+        } else g->connect_waiting = false;
+        break;
+    case INPUT_NAV_UP: case INPUT_NAV_DOWN:
+        if (!g->connect_waiting && game_connect_option_label(g, 1)) g->connect_option = 1 - g->connect_option;
+        break;
+    case INPUT_CONFIRM:
+        if (g->connect_waiting) break;
+        if (g->connect_option == 1 && game_connect_option_label(g, 1)) {
+            if (g->connect_at_start) start_game(g, false, false, false, true);
+            else input_share_wiimote(g->input);
+        } else g->connect_waiting = true;
+        break;
+    default: break;
+    }
+}
+
 void game_input(Game *g, const InputEvent *e) {
-    switch (e->action) {
-    case INPUT_CONNECT_REMOTE:
-        g->connect_prompt = true; g->connect_remote = (unsigned)e->value;
-        g->connect_offer_reassign = e->slot == 1 && e->channel == 1;
+    if (e->action == INPUT_CONNECT_REMOTE) {
+        prompt_wiimote(g, false, e->slot + 1);
         return;
+    }
+    if (e->action == INPUT_WIIMOTE_JOINED) {
+        say(g, "P2 Wiimote connected", "", 2000);
+        return;
+    }
+    if (g->connect_prompt) {
+        connect_input(g, e->action);
+        return;
+    }
+    switch (e->action) {
     case INPUT_HELP:
         g->help_shown = !g->help_shown; mark_save(g);
         return;
@@ -648,7 +703,6 @@ void game_input(Game *g, const InputEvent *e) {
         return;
     default: break;
     }
-    if (g->connect_prompt) return;
     if (g->ui != UI_NONE) {
         Menu *m = &g->menu;
         bool owns_item = m->count && owns_menu_item(g, m->items[m->sel].id, e->channel);
@@ -665,7 +719,8 @@ void game_input(Game *g, const InputEvent *e) {
     }
     int t = game_thrower(g);
     if (g->phase != PH_AIM || !game_is_human(g, t) || g->paused) return;
-    if (g->input && (e->slot != (unsigned)t || e->channel != g->input->channels[t])) return;
+    if (g->input && (g->input->disconnect_pause || e->slot != (unsigned)t ||
+                     e->channel != g->input->channels[t] || !g->input->connected[e->channel])) return;
     switch (e->action) {
     case INPUT_THROW:
         if (g->input && e->toss.release == SWING_B_UP)
@@ -709,10 +764,14 @@ void game_update(Game *g, double dt, uint64_t now_ms) {
     if (in) {
         swing_expire(&in->detector, now_ms);
         if (g->connect_prompt) {
-            if (!in->disconnect_pause) g->connect_prompt = false;                /* reassigned: USE REMOTE 1 */
-            else if (in->connected[in->channels[in->active_slot]] && input_resume(in)) g->connect_prompt = false;
+            if (g->connect_at_start) {
+                if (input_has_second(in)) start_game(g, false, false, false, false);
+            } else if (input_resume(in)) {
+                g->connect_prompt = false;
+                if (g->ui != UI_NONE && g->ui != UI_SETPOWER) menu_focus_effects(g);
+            }
         }
-        g->pass_and_play = !g->practice && !g->vs_cpu && in->channels[1] == in->channels[0];
+        g->pass_and_play = in->two_player && in->shared;
         InputContext want = wanted_context(g);
         if (in->context != want) input_set_context(in, want);
         if (g->resume_pending && !g->connect_prompt) {
@@ -804,7 +863,10 @@ void game_init(Game *g, Input *input, const WinTable *win, uint32_t seed, const 
     g->side[0] = g->side[1] = SIDE_SLICK;
     g->heights[0] = g->heights[1] = 1;
     g->cpu_step_budget = 30000;
-    if (input) for (int s = 0; s < 2; s++) input_set_profile(input, (unsigned)s, g->save.profile[s]);
+    if (input) {
+        input_start_match(input);
+        for (int s = 0; s < 2; s++) input_set_profile(input, (unsigned)s, g->save.profile[s]);
+    }
     g->phase = PH_MENU;
     open_ui(g, UI_STRAP);
 }

@@ -37,10 +37,10 @@ static InputEvent queue[64];
 static int queued;
 static volatile bool power_off, reset_pressed;
 static bool fat_ok;
-static int rumble_left[2];
+static int rumble_left[INPUT_CHANNELS];
 static HudWiimoteCalibration pose_cal;
 static unsigned debug_channel, pose_reports;
-static uint32_t debug_held[2], debug_blocked[2];
+static uint32_t debug_held[INPUT_CHANNELS], debug_blocked[INPUT_CHANNELS];
 static SwingVector pose_sum;
 static uint64_t pose_start_ms, pose_report_ms, static_start_ms, static_report_ms;
 static bool static_tracking, static_pose, trace_started, trace_sd_failed;
@@ -295,7 +295,7 @@ static bool write_save(const SaveData *s) {
 }
 
 static void rumble_update(int frames_elapsed) {
-    for (int ch = 0; ch < 2; ch++) {
+    for (int ch = 0; ch < INPUT_CHANNELS; ch++) {
         if (rumble_left[ch] <= 0) continue;
         rumble_left[ch] -= frames_elapsed * 16;
         if (rumble_left[ch] <= 0) WPAD_Rumble(ch, 0);
@@ -342,7 +342,12 @@ int main(void) {
     SYS_Report("BYC: WPAD init %d (buttons + accel; A or 2 confirms menus)\n", status);
 
     scene_init();
+#ifdef BYC_SOAK
+    /* Scripted throws drive this build without relying on Wiimote assignments. */
+    game_init(&game, NULL, &byc_win, (uint32_t)gettime(), &save, fat_ok);
+#else
     game_init(&game, &input, &byc_win, (uint32_t)gettime(), &save, fat_ok);
+#endif
     game.cpu_step_budget = measure_step_budget();
     /* MUSIC: the player's own MP3s from the SD card (never bundled). */
     MusicBackend audio = music_wii_backend(fat_ok);
@@ -361,8 +366,11 @@ int main(void) {
 
         bool debug_was_visible = input.debug_visible;
         input_wpad_poll(&wpad, now);
-        for (unsigned ch = 0; ch < 2; ++ch)
-            if (!input.connected[ch]) debug_held[ch] = debug_blocked[ch] = 0;
+        for (unsigned ch = 0; ch < INPUT_CHANNELS; ++ch)
+            if (!input.connected[ch]) {
+                debug_held[ch] = debug_blocked[ch] = 0;
+                rumble_left[ch] = 0;
+            }
         if (pose_cal.status == HUD_POSE_CAPTURING && now - pose_report_ms > SWING_BRIDGE_MS)
             pose_cal.status = HUD_POSE_INTERRUPTED;
         if (!input.debug_visible && debug_was_visible) {
@@ -388,8 +396,10 @@ int main(void) {
         Fx fx;
         while (game_pop_fx(&game, &fx)) {
             if (fx.kind == FX_RUMBLE) {
-                unsigned ch = fx.channel < 2 ? fx.channel : 0;
-                if (input.connected[ch]) { WPAD_Rumble((s32)ch, 1); rumble_left[ch] = fx.ms; }
+                unsigned ch = fx.channel;
+                if (ch < INPUT_CHANNELS && input.connected[ch]) {
+                    WPAD_Rumble((s32)ch, 1); rumble_left[ch] = fx.ms;
+                }
             } else scene_fx(&fx);
         }
         rumble_update(1);
@@ -427,8 +437,8 @@ int main(void) {
 #endif
         gfx_end_frame();
 
-        static bool last_conn[2];
-        for (int ch = 0; ch < 2; ch++) if (input.connected[ch] != last_conn[ch]) {
+        static bool last_conn[INPUT_CHANNELS];
+        for (int ch = 0; ch < INPUT_CHANNELS; ch++) if (input.connected[ch] != last_conn[ch]) {
             last_conn[ch] = input.connected[ch];
             SYS_Report("BYC: remote %d %s (WPAD status %d)\n", ch + 1, last_conn[ch] ? "connected" : "disconnected", wpad.status[ch]);
         }
@@ -466,7 +476,7 @@ int main(void) {
     }
     swing_cancel(&input.detector, true);
     flush_swing_trace(true);
-    for (int ch = 0; ch < 2; ch++) WPAD_Rumble(ch, 0);
+    for (int ch = 0; ch < INPUT_CHANNELS; ch++) WPAD_Rumble(ch, 0);
     music_shutdown(&music);
     music_wii_shutdown();
     SYS_Report("BYC: exit (%s)\n", power_off ? "power" : reset_pressed ? "reset" : "quit");

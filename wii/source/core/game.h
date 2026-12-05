@@ -98,9 +98,8 @@ typedef struct {
     int setpower_slot, setpower_count;
     unsigned setpower_return_slot;
     char setpower_note[16];
-    bool connect_prompt;
-    unsigned connect_remote;
-    bool connect_offer_reassign;
+    bool connect_prompt, connect_at_start, connect_waiting;
+    unsigned connect_player, connect_option;
     bool resume_pending;
     bool save_ok;
 
@@ -132,6 +131,7 @@ double game_release_x(const Game *g, int team);
 const char *game_team_name(const Game *g, int team);
 Lie game_lie(const Game *g);
 bool game_menu_screen(const Game *g);     /* a panel/menu is open */
+const char *game_connect_option_label(const Game *g, unsigned option);
 int game_last_shot_percent(const Game *g);
 
 /* test/automation hooks */
