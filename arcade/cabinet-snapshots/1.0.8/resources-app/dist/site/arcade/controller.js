@@ -22,14 +22,14 @@ const root=document.createElement('div');root.id='arcade-ui';root.innerHTML=`
 <div id="arcade-scoreboard" aria-label="Cornhole scoreboard"><div class="arcade-team arcade-red" id="arcade-red-team"><span id="arcade-red-name">RED</span><div class="arcade-score-values"><div><small id="arcade-red-total-label">TOTAL</small><strong id="arcade-red-score">0</strong></div><div class="arcade-round-metric" id="arcade-red-round-metric"><small>ROUND</small><strong id="arcade-red-round">0</strong></div></div><div id="arcade-red-pips" class="arcade-pips" aria-hidden="true"></div></div><div class="arcade-score-center"><span id="arcade-score-round">ROUND 1</span><b id="arcade-score-target">TO 21</b><small id="arcade-round-edge">EVEN</small></div><div class="arcade-team arcade-blue" id="arcade-blue-team"><span id="arcade-blue-name">BLUE</span><div class="arcade-score-values"><div><small id="arcade-blue-total-label">TOTAL</small><strong id="arcade-blue-score">0</strong></div><div class="arcade-round-metric" id="arcade-blue-round-metric"><small>ROUND</small><strong id="arcade-blue-round">0</strong></div></div><div id="arcade-blue-pips" class="arcade-pips" aria-hidden="true"></div></div></div>
 <aside id="arcade-board-view" aria-label="Live board close-up" hidden><span>BOARD · 27 FT</span><div id="arcade-board-viewport"></div></aside>
 <section id="arcade-menu" class="arcade-card"><p id="arcade-kicker" class="arcade-kicker">ARCADE</p><h1>BACKYARD<br><span>CORNHOLE</span></h1><div class="arcade-actions"><button id="arcade-resume" hidden>RESUME</button><button id="arcade-two">2 PLAYER</button><button id="arcade-practice">PRACTICE</button><button id="arcade-tournament">TOURNAMENT</button><button id="arcade-audio-open" class="secondary">MUSIC</button><button id="arcade-config" class="secondary">CABINET SETUP</button><button id="arcade-exit" class="secondary">EXIT GAME</button></div></section>
-<section id="arcade-audio" class="arcade-card" hidden><h2>MUSIC</h2><p id="music-now"></p><div class="arcade-actions"><button id="music-toggle">PLAY MUSIC</button><button id="music-next">NEXT TRACK</button><button id="music-folder" class="secondary">CHOOSE FOLDER</button><button id="music-refresh" class="secondary">REFRESH</button></div><div class="music-volume"><button data-music-volume="-.1" aria-label="Lower music volume">−</button><output id="music-volume"></output><button data-music-volume=".1" aria-label="Raise music volume">+</button></div><button id="arcade-audio-back" class="secondary">BACK</button></section>
+<section id="arcade-audio" class="arcade-card" hidden><h2>MUSIC</h2><p id="music-now"></p><div class="arcade-actions"><button id="music-toggle">PLAY MUSIC</button><button id="music-next">NEXT TRACK</button><button id="music-folder" class="secondary">CHOOSE FOLDER</button><button id="music-refresh" class="secondary">REFRESH</button></div><div class="music-volume"><button data-music-volume="-.1" aria-label="Lower music volume">−</button><output id="music-volume"></output><button data-music-volume=".1" aria-label="Raise music volume">+</button></div><button id="arcade-effects" hidden></button><button id="arcade-audio-back" class="secondary">BACK</button></section>
 <section id="arcade-settings" class="arcade-card" hidden><h2>CABINET SETUP</h2>
 <div class="arcade-options">
 <label>Sensitivity</label><div><button data-adjust="sensitivity" data-by="-.25">−</button><output id="sensitivity-value"></output><button data-adjust="sensitivity" data-by=".25">+</button></div>
 <label>FULL POWER</label><div><button data-adjust="powerSpeed" data-by="-200">−</button><output id="range-value"></output><button data-adjust="powerSpeed" data-by="200">+</button></div>
 <label>Stroke length</label><div><button data-adjust="releaseGate" data-by="-20">−</button><output id="gate-value"></output><button data-adjust="releaseGate" data-by="20">+</button></div>
 <label>Backswing spin</label><div><button data-adjust="spin" data-by="-.15">−</button><output id="spin-value"></output><button data-adjust="spin" data-by=".15">+</button></div>
-<label>Wind</label><div><button id="arcade-wind">CALM</button></div>
+<label>Wind (next round)</label><div><button id="arcade-wind">CALM</button></div>
 <label>Throw style</label><button data-bind="shotKey"></button><label>Bag surface</label><button data-bind="surfaceKey"></button><label>Reset bag</label><button data-bind="resetKey"></button><label>Confirm</label><button data-bind="confirmKey"></button><label>Pause / menu</label><button data-bind="menuKey"></button></div>
 <div class="arcade-actions"><button id="arcade-calibrate">CALIBRATE TRACKBALL</button><button id="arcade-reset" class="secondary">RESET SETTINGS</button><button id="arcade-settings-back" class="secondary">BACK</button></div>
 <pre id="arcade-diagnostics" hidden aria-live="off"></pre></section>
@@ -82,12 +82,12 @@ async function capture(){
  }catch(error){showError(error.message);return false;}
  finally{capturing=false;}
 }
-function showError(message){host.pause(true);menuOpen=true;$('arcade-error-copy').textContent=message||'Select Resume to try again.';$('arcade-menu').hidden=true;$('arcade-settings').hidden=true;$('arcade-calibration').hidden=true;$('arcade-error').hidden=false;focusFirst();}
+function showError(message){calibration=null;host.pause(true);menuOpen=true;$('arcade-error-copy').textContent=message||'Select Resume to try again.';$('arcade-menu').hidden=true;$('arcade-settings').hidden=true;$('arcade-calibration').hidden=true;$('arcade-error').hidden=false;focusFirst();}
 async function resume(){
  tournament=host.state.career;
  settingsOpen=false;menuOpen=false;root.querySelectorAll('.arcade-card').forEach(el=>el.hidden=true);host.pause(false);machine.reset(performance.now());await capture();
 }
-function start(mode,lock=true){tournament=false;host.start(mode);host.wind(windy);lastTurn='';lastShot=null;machine.reset(performance.now());if(lock)resume();else{menuOpen=false;settingsOpen=false;root.querySelectorAll('.arcade-card').forEach(el=>el.hidden=true);host.pause(false);}}
+function start(mode,lock=true){tournament=false;host.start(mode);lastTurn='';lastShot=null;machine.reset(performance.now());if(lock)resume();else{menuOpen=false;settingsOpen=false;root.querySelectorAll('.arcade-card').forEach(el=>el.hidden=true);host.pause(false);}}
 $('arcade-audio-open').onclick=()=>{$('arcade-menu').hidden=true;$('arcade-audio').hidden=false;focusFirst();};$('arcade-audio-back').onclick=showMenu;
 $('arcade-tournament').onclick=()=>{tournament=true;menuOpen=false;settingsOpen=false;root.querySelectorAll('.arcade-card').forEach(el=>el.hidden=true);host.pause(false);host.tournament();focusFirst();};
 $('panel').addEventListener('click',e=>{if(e.target.closest('#fight')&&!nativeInput)capture();});
@@ -111,7 +111,10 @@ function clearBoard(){
 $('arcade-calibrate').onclick=()=>{
  calibration=new Trackball({...config,releaseGate:1200});calibration.reset(performance.now());settingsOpen=false;menuOpen=false;$('arcade-settings').hidden=true;$('arcade-calibration').hidden=false;capture();
 };
-$('arcade-calibration-cancel').onclick=()=>{calibration=null;unlock();showSettings();};
+function cancelCalibration(){
+ calibration=null;$('arcade-calibration').hidden=true;showSettings();unlock();
+}
+$('arcade-calibration-cancel').onclick=cancelCalibration;
 function applyCalibration(stroke){
  if(stroke?.kind!=='throw')return;
  config.powerSpeed=stroke.speed / 0.7;
@@ -149,7 +152,7 @@ document.addEventListener('mousemove',e=>{if(!nativeInput&&document.pointerLockE
 for(const area of [root,$('panel')])area.addEventListener('pointermove',e=>{const b=e.target.closest('button');if(b&&b!==document.activeElement){b.focus({preventScroll:true});navIndex=buttons().indexOf(b);}});
 document.addEventListener('pointerlockchange',()=>{
  diag.locked=inputReady();
- if(!diag.locked&&!menuOpen&&!capturing){if(calibration){calibration=null;$('arcade-calibration').hidden=true;showSettings();}else showMenu();}
+ if(!diag.locked&&!menuOpen&&!capturing){if(calibration)cancelCalibration();else showMenu();}
  if(diag.locked)machine.reset(performance.now());
 });
 document.addEventListener('pointerlockerror',()=>{if(!nativeInput&&!capturing)showError('Select Resume to capture the trackball.');});
@@ -163,7 +166,7 @@ window.addEventListener('keydown',e=>{
  if(binding){config[binding]=e.code;binding=null;save();return;}
  if(e.code==='F2'){showMenu();showSettings();return;}
  if(!menuOpen&&tournament&&!$('panel').hidden&&[config.menuKey,config.surfaceKey,'Escape'].includes(e.code)){($('panel').querySelector('#back')||$('panel').querySelector('button:last-of-type'))?.click();return;}
- if(e.code===config.menuKey||e.code==='Escape'){if(calibration){calibration=null;unlock();$('arcade-calibration').hidden=true;showSettings();}else if(settingsOpen)showMenu();else if(menuOpen&&!$('arcade-resume').hidden)resume();else showMenu();return;}
+ if(e.code===config.menuKey||e.code==='Escape'){if(calibration)cancelCalibration();else if(settingsOpen)showMenu();else if(menuOpen&&!$('arcade-resume').hidden)resume();else showMenu();return;}
  if(!menuOpen&&tournament&&!$('panel').hidden){const list=buttons();if(['ArrowUp','ArrowLeft','ArrowDown','ArrowRight','Tab'].includes(e.code)){navIndex=(navIndex+(['ArrowUp','ArrowLeft'].includes(e.code)?-1:1)+list.length)%list.length;list[navIndex]?.focus();}else if([config.confirmKey,config.shotKey,'Enter','Space'].includes(e.code)){(document.activeElement?.matches('#panel button')?document.activeElement:list[0])?.click();machine.reset(performance.now());}return;}
  if(menuOpen){
   if(e.code==='Digit1'){start('practice');return;}if(e.code==='Digit2'){start('two');return;}
@@ -233,8 +236,7 @@ window.cabinetInput?.subscribe(nativeEvent);
 let liveRound={pts:[0,0]};
 function renderScoreboard(s){
  // Keep settled totals visible through a throw; recount every bag after all motion ends.
- if(!s.bags.length)liveRound={pts:[0,0]};
- else if(s.bags.every(b=>['board','in','grass','removed'].includes(b.state)&&!(b.state==='grass'&&b.dead)))liveRound=host.round();
+ if(s.bags.every(b=>['board','in','grass','removed'].includes(b.state)&&!(b.state==='grass'&&b.dead)))liveRound=host.round();
  const round=liveRound;
  $('arcade-blue-name').textContent=s.career?s.rival:'BLUE';
  for(const [t,name] of ['red','blue'].entries()){
@@ -260,15 +262,14 @@ function frame(now){
  pollPads();
  const frameDt=Math.min(.1,(now-lastFrame)/1000);fps=fps*.95+1000/Math.max(1,now-lastFrame)*.05;lastFrame=now;
  const s=host.state;renderScoreboard(s);const key=`${s.phase}:${s.inning}:${s.k}:${s.thrower}`;
- if(key!==lastTurn){lastTurn=key;placementTarget=null;if(s.phase==='wait'&&!s.career)host.wind(windy);}
+ if(key!==lastTurn){lastTurn=key;placementTarget=null;}
  const accepting=turnInput.sync(legalThrow(),now);
  document.body.classList.toggle('arcade-throw-ready',accepting&&['ready','backswing'].includes(machine.phase));
- if(!menuOpen&&inputReady()&&legalThrow()&&!turnInput.blocked){
-  if(calibration)applyCalibration(calibration.tick(now));
-  else {
-   const wasForward=machine.phase==='forward';
-   finishStroke(machine.tick(now),now,wasForward);
-  }
+ // Calibration owns its reports and idle release even when the game is paused.
+ if(calibration)applyCalibration(calibration.tick(now));
+ else if(!menuOpen&&inputReady()&&legalThrow()&&!turnInput.blocked){
+  const wasForward=machine.phase==='forward';
+  finishStroke(machine.tick(now),now,wasForward);
  }
  if(!menuOpen&&s.phase==='aim'&&placementTarget!==null){const delta=(placementTarget-s.position[s.thrower])*(1-Math.exp(-frameDt/0.07));if(Math.abs(delta)>1e-6)host.position(delta);}
  document.body.classList.toggle('arcade-native-playing',nativeInput&&!menuOpen);
@@ -278,9 +279,21 @@ function frame(now){
  $('arcade-height').textContent=['SLIDER','NORMAL','KOBE'][s.arc];
  $('arcade-surface').textContent=s.side[s.thrower].toUpperCase();
  // Existing score/round panels remain functional; only replace the main lobby.
- const panel=$('panel');if(s.phase==='menu'&&!tournament){panel.hidden=true;if(!menuOpen)showMenu();}
+ const panel=$('panel');if(s.phase==='menu'&&!tournament&&!calibration){panel.hidden=true;if(!menuOpen)showMenu();}
  requestAnimationFrame(frame);
 }
 renderSettings();showMenu();requestAnimationFrame(frame);
 const {setupMusic}=await import('./music-player.mjs');const music=setupMusic(root);
+if(host.effects){
+ const button=$('arcade-effects');
+ const render=()=>button.textContent='EFFECTS '+Math.round(host.effects.volume*100)+'%';
+ button.hidden=false;render();
+ button.onclick=()=>{
+  const percent=Math.round(host.effects.volume*100);
+  host.effects.setVolume(percent>0?Math.max(0,percent-20)/100:1);
+  host.effects.unlock();
+  host.effects.play('board');
+  render();
+ };
+}
 window.__arcade={music,start,showMenu,showSettings,feed,get config(){return {...config};},setConfig(value){config=settings({...config,...value});save();machine.reset(performance.now());},get diagnostics(){return {...diag};},resetBag,get machine(){return machine;}};

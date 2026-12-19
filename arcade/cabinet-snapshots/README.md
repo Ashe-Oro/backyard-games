@@ -1,6 +1,6 @@
 # Cabinet snapshots
 
-These are not the git 0.2.14 arcade sources. They came from the live Batocera install.
+The cabinet line originated from the Batocera install. The current builder stages the **1.0.8** app in this tree with the unreleased fixes listed in the [changelog](../CHANGELOG.md). The **1.0.3** tree is the immutable physics reference. See [build and acceptance instructions](../README.md) before packaging. Installation notes below are historical.
 
 - `0.2.17/` is a verbatim copy of the cabinet's `BackyardCornhole-linux/resources/app` plus `READ-ME.txt` and `run-cornhole.sh`, pulled on 2026-11-12. Source for 0.2.15–0.2.17 was never in this repo.
 - `0.2.18/` is that 0.2.17 tree with the power, P1 button, and backswing-spin port applied. Installed on the cabinet 2026-11-12 9:54 PM ET over the existing Electron runtime. Rollback: `/userdata/system/backyard-games/.backup-v0.2.17-20261112-215429`.

@@ -31,7 +31,7 @@ The event callback should queue actions for the game to apply after `input_wpad_
 
 D-pad LEFT/RIGHT moves stance. UP/DOWN picks SLIDER, NORMAL or KOBE. Minus/plus do nothing in gameplay. Peak forward acceleration controls power and sideways motion controls aim. Aim uses the load-weighted mean of lateral X relative to radial load from the forward stroke alone. The same sideways motion aims in the same world direction for either hand. Curl uses release roll with a correction for lateral motion. LEFT HAND mirrors curl. B-up locks both controls.
 
-Render the exported `input_help_text` in the help screen. Its lines are B HOLD, SWING BACK & FORWARD, LET GO · SWING HARDER FOR MORE POWER · SWING LEFT/RIGHT TO AIM · TWIST TO CURL · D-PAD UP/DOWN KOBE-NORMAL-SLIDER · D-PAD LEFT/RIGHT MOVE · A SURFACE · 2 RESET · 1 HELP · HOME PAUSE. Hold **1+2** for two seconds to toggle swing diagnostics. The overlay starts hidden.
+The HUD uses `input_help_text` on widescreen and `input_help_compact` at 4:3 to keep both the held bag and arrow visible. Hold **1+2** for two seconds to toggle swing diagnostics. The overlay starts hidden.
 
 Setup and pause expose a HAND row per player. Call `input_focus_hand(input, slot)` when that row has focus (menu context or paused). With two assigned Wiimotes, the player whose row is selected uses their assigned Wiimote to edit it. LEFT selects LEFT and RIGHT selects RIGHT. With one Wiimote, either profile can be set up with it. Call `input_blur_hand` when focus leaves the row. `INPUT_PROFILE_CHANGED` carries the selected slot and hand value. Queue saving of that slot's `profile` fields alongside SET POWER calibration. The adjustment cancels calibration and resets the detector. Load via `input_set_profile`. The input layer leaves file writes to the game.
 
@@ -67,7 +67,9 @@ A sample near the rail can trigger a fit to the unclipped lobe shoulders. The fi
 
 The upper-right **LAST SHOT** card shows the controller power of the most recent throw. It stays up through scoring and the next aim phase until another bag launches. The combined arrow, bar fill, and live overlay share the controller fraction `clamp(power / 0.98, 0, 1)`. The numeric labels round 100 times that fraction. Human launch power maps this meter to physical speed by arc. In calm, centered tests, soft anchors at 47–55% land on the front of the Board, medium anchors at 62–75% reach the hole, 85–90% lands on the back deck, and 100% lands 1.01–1.29 m past the back edge.
 
-Every rejected release returns to READY and keeps the bag. The diagnostics show **NO SWING**, **LET GO ON BACKSWING**, **LET GO BEFORE BOTTOM**, **FORWARD TOO WEAK**, **LET GO TOO LATE** or **REPORT GAP**. Reports spaced more than 25 ms apart and up to 100 ms apart can be bridged with interpolated acceleration. Longer gaps break continuity. A gap over 250 ms discards an active stroke. Invalid accelerometer reports can still carry button edges. Duplicate or backward timestamps are advanced and history overflow drops the oldest report.
+Every rejected release returns to READY and keeps the bag. In play, `INPUT_SWING_REJECTED` carries the reason in `toss.reject` and triggers one correction on the normal HUD. `game_update` calls `input_expire` so a pending release can time out even without another report.
+
+The diagnostics show **NO SWING**, **LET GO ON BACKSWING**, **LET GO BEFORE BOTTOM**, **FORWARD TOO WEAK**, **LET GO TOO LATE** or **REPORT GAP**. Reports spaced more than 25 ms apart and up to 100 ms apart can be bridged with interpolated acceleration. Longer gaps break continuity. A gap over 250 ms discards an active stroke. Invalid accelerometer reports can still carry button edges. Duplicate or backward timestamps are advanced and history overflow drops the oldest report.
 
 ## SET POWER and saves
 

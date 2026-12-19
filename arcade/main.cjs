@@ -11,6 +11,7 @@ app.whenReady().then(async()=>{
  const {MusicLibrary}=require('./music-library.cjs');
  const music=new MusicLibrary(app.getPath('userData'),process.platform==='linux'?'/userdata/music/backyard-cornhole':path.join(app.getPath('music'),'Backyard Cornhole'));await music.load();
  const trusted=e=>e.senderFrame?.url.startsWith('backyard://game/cornhole/');
+ ipcMain.handle('app:version',e=>trusted(e)?app.getVersion():null);
  ipcMain.handle('music:list',e=>trusted(e)?music.scan():[]);
  ipcMain.handle('music:choose',async e=>{if(!trusted(e))return [];const selected=await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender),{title:'Cornhole music folder',properties:['openDirectory']});return selected.canceled?music.scan():music.select(selected.filePaths[0]);});
  protocol.handle('backyard',async request=>{

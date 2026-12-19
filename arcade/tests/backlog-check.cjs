@@ -8,22 +8,33 @@ const base=process.env.BASE_URL||'http://127.0.0.1:8025',out=process.env.SHOT_DI
  assert.equal(await p.locator('#arcade-view-toggle').count(),0);
  await p.locator('#arcade-practice').click();await p.waitForFunction(()=>__game.state.phase==='aim');await p.waitForTimeout(600);assert(await p.locator('#arcade-board-view').isVisible());
  // Slow sideways movements with sensor noise must neither throw nor start a forward stroke.
- const now=await p.evaluate(()=>performance.now());await p.evaluate(now=>{for(let i=0;i<30;i++)__arcade.feed(3,1,now+i*8);},now);await p.waitForTimeout(150);assert.equal(await p.evaluate(()=>__arcade.machine.phase),'ready');assert((await p.evaluate(()=>__game.state.position[0]))>0);
+ const now=await p.evaluate(()=>performance.now());await p.evaluate(now=>{for(let i=0;i<30;i++)__arcade.feed(3,1,now+i*8);},now);await p.waitForTimeout(150);assert.equal(await p.evaluate(()=>__arcade.machine.phase),'ready');assert.equal(await p.evaluate(()=>__game.state.position[0]),0);
  await p.keyboard.press('KeyR');await p.waitForTimeout(500);assert.equal(await p.evaluate(()=>__game.state.position[0]),0);assert.equal(await p.evaluate(()=>__game.state.k),0);assert.equal(await p.evaluate(()=>__game.state.bags.length),0);
- await p.evaluate(()=>{const t=performance.now();__arcade.feed(0,-60,t+20);__arcade.feed(0,-60,t+40);});await p.waitForTimeout(100);assert(await p.locator('#arcade-power').isVisible());const power=await p.locator('#arcade-power-track').getAttribute('aria-valuenow');assert(Number(power)>0&&Number(power)<100);
- await p.evaluate(()=>{const t=__arcade.machine.lastEvent;__arcade.feed(0,-60,t+20);__arcade.feed(0,-60,t+40);});await p.waitForFunction(()=>__game.state.bags.length===1);await p.waitForFunction(()=>document.getElementById('arcade-power-label').textContent==='LAST SHOT');assert.equal(Number(await p.locator('#arcade-power-track').getAttribute('aria-valuenow')),Math.round(await p.evaluate(()=>__arcadeHost.power(__game.state.lastPower)*100)));await p.screenshot({path:out+'/power.png'});
+ // Sample preview and release synchronously to avoid racing the 160 ms idle timer.
+ const arrow=await p.evaluate(()=>{
+  const t=performance.now(),length=()=>document.querySelector('#swipe-line').getTotalLength();
+  __arcade.feed(0,-60,t);__arcade.feed(0,-60,t+20);
+  const live=length();
+  for(let i=2;i<7;i++)__arcade.feed(0,-60,t+i*20);
+  return {live,released:length(),power:__game.state.lastPower,bags:__game.state.bags.length};
+ });
+ assert.equal(arrow.bags,1);assert.equal(arrow.power,3000/6048);
+ for(const length of [arrow.live,arrow.released])assert(Math.abs(length-110*arrow.power)<.01);
+ await p.screenshot({path:out+'/power.png'});
  await p.waitForFunction(()=>__game.state.phase==='aim');await p.evaluate(()=>{__game._place(0,.15,-.3);__arcadeHost.position(.2);});const before=await p.evaluate(()=>__game.state.bags.length);await p.keyboard.press('KeyR');assert.equal(await p.evaluate(()=>__game.state.bags.length),before);assert.equal(await p.evaluate(()=>__game.state.position[0]),0);
  await p.evaluate(()=>__arcade.showMenu());await p.locator('#arcade-tournament').click();await p.waitForFunction(()=>!!document.getElementById('career-go'));await p.keyboard.press('Enter');await p.waitForFunction(()=>!!document.getElementById('fight'),null,{timeout:3000}).catch(async e=>{console.log(await p.evaluate(()=>({phase:__game.state.phase,focus:document.activeElement.id,menu:document.getElementById('arcade-menu').hidden,panel:document.getElementById('panel').outerHTML})));throw e;});await p.keyboard.press('Enter');await p.waitForFunction(()=>__game.state.phase==='aim');assert.equal(await p.evaluate(()=>__game.career.active),true);await p.keyboard.press('Escape');await p.locator('#arcade-resume').click();await p.waitForFunction(()=>!__game.state.paused);assert.equal(await p.evaluate(()=>__game.career.active),true);
  await p.evaluate(()=>__qa.finish(1));assert.equal(await p.evaluate(()=>__game.career.fight),0);await p.locator('#next-fight').click();await p.locator('#fight').click();await p.waitForFunction(()=>__game.state.phase==='aim');
  for(let i=0;i<8;i++){
-  await p.evaluate(()=>__qa.finish(0));assert.equal(await p.evaluate(()=>__game.career.fight),i+1);await p.locator('#next-fight').click();
+  await p.evaluate(()=>__qa.finish(0));assert.equal(await p.evaluate(()=>__game.career.fight),i+1);if(i===7)assert.doesNotMatch(await p.locator('#panel').innerText(),/unlocked/i);await p.locator('#next-fight').click();
   if(i<7){await p.locator('#fight').click();await p.waitForFunction(()=>__game.state.phase==='aim');}
  }
- await p.waitForFunction(()=>__game.state.phase==='champion');await p.screenshot({path:out+'/tournament-crown.png'});await p.locator('#restart').click();assert.equal(await p.evaluate(()=>__game.career.fight),0);await p.locator('#back').click();assert(await p.locator('#arcade-menu').isVisible());
+ await p.waitForFunction(()=>__game.state.phase==='champion');await p.screenshot({path:out+'/tournament-crown.png'});await p.locator('#restart').click();await p.locator('#back').click();
+ assert.equal(await p.evaluate(()=>__game.career.fight),8);
+ await p.locator('#restart').click();await p.locator('#confirm-reset').click();assert.equal(await p.evaluate(()=>__game.career.fight),0);await p.locator('#back').click();assert(await p.locator('#arcade-menu').isVisible());
  await p.evaluate(()=>__arcade.start('practice',false));await p.waitForFunction(()=>__game.state.phase==='aim');await p.waitForTimeout(1800);
  const scene=await p.evaluate(()=>{const h=__arcadeHost.party;h.update((50-h.time%65+65)%65);return {keg:h.keg.position.toArray(),head:h.guest.g.localToWorld(new h.guest.g.position.constructor(0,.97,.121)).toArray(),tap:h.keg.localToWorld(h.tap.position.clone()).toArray(),pose:h.guest.g.rotation.x};});assert(scene.keg[0]>3.3);assert(Math.abs(scene.pose-Math.PI)<.01);assert(Math.hypot(...scene.head.map((x,i)=>x-scene.tap[i]))<.04);await p.screenshot({path:out+'/keg-stand.png'});
  await p.evaluate(()=>{const h=__arcadeHost.party;h.update((26-h.time%36+36)%36);});await p.screenshot({path:out+'/burger-toss.png'});
  await p.evaluate(()=>{const h=__arcadeHost.party;h.update((6-h.time%20+20)%20);});await p.screenshot({path:out+'/gameplay.png'});
  const physics=await p.evaluate(()=>[0,1,2].flatMap(arc=>['slick','sticky'].map(side=>{let hits=0,contacts=0;for(let power=.1;power<=.95;power+=.0025){const r=__qa.probe(side,arc,power);if(r.landing)contacts++;if(['board','in'].includes(r.state))hits++;}return {side,arc,hits,contacts};})));fs.writeFileSync(out+'/physics.json',JSON.stringify(physics,null,2));assert(physics.every(x=>x.hits>0));
- assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:'placement noise, reset without consuming bags, live/last actual power, tournament loss/retry/eight wins/crown/restart, always-on board view, mouth/tap alignment, screenshots',physics}));
+ assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:'placement noise, reset without consuming bags, live/release arrow power, tournament loss/retry/eight wins/crown/restart, always-on board view, mouth/tap alignment, screenshots',physics}));
  }finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,6 +1,6 @@
 # backyard-games — Repo Layout Proposal (web · arcade · wii)
 
-Status: **PROPOSAL ONLY**, 2026-11-15 (rev 2: Codex review reconciled). Nothing has been moved, edited, tagged or retagged.
+**Historical proposal from 2026-11-15.** The directory move and release source reconciliation described below have since landed in the working tree. Use the [current repository instructions](../../README.md) and [arcade 1.0.8 acceptance checks](../../arcade/README.md) for builds.
 Repo: GitHub `Ashe-Oro/backyard-games` (local checkout `/workspace/tailgate-games`)
 Related: [SPEC.md](SPEC.md) · [IMPL_PLAN.md](IMPL_PLAN.md) · [WIIMOTE_ARCADE_MAPPING.md](WIIMOTE_ARCADE_MAPPING.md)
 

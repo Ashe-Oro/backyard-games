@@ -24,6 +24,7 @@ Game tests (wii/game): `make -C wii host-test` also runs
   bags left in the yard, plus a simulated allocation ceiling), the combined arrow (forward-swing preview,
   straight/left/right, both hands, power ordering, 2 s hold + fade, projected launch line), the MUSIC screen
   against a fake backend, wind streaks.
+- `save_file_test.c` uses disposable files to check backup recovery and interrupted writes, flushes, closes, reads, removal and renames.
 - `party_test.c`: the `party.mjs` port (pong catalog, scripts, miss paths, non-repeating selection, keg/keg-stand
   and cook timelines, geometry) and a 30-minute soak checked against values from the JS module.
 - `check-generated`: `cornhole_constants.h` matches `shared/cornhole`, and the golden vectors match the oracle.

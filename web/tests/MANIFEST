@@ -28,8 +28,11 @@ modern     beer_pong_rim_check.cjs
 modern     beer_pong_swat_ai_check.mjs
 modern     beer_pong_tournament_check.mjs
 modern     beer_pong_tournament_ui_check.cjs
-known-fail cornhole_challenge_check.cjs       fails at a07afaa: 30 s timeout clicking [data-height="0"] (PUSH)
+modern     cornhole_challenge_check.cjs
 modern     cornhole_controls_check.mjs
+modern     cornhole_game_check.mjs
+modern     cornhole_reach_check.cjs
+modern     cornhole_sfx_check.mjs
 modern     cornhole_mobile_options_check.cjs
 modern     framing_check.cjs
 modern     game_route_check.cjs
@@ -60,3 +63,4 @@ tool       _bagpos_probe.py                   debug probe
 tool       review2_shots.py                   review screenshot helper
 tool       run-manifest.mjs                   this runner
 tool       support/playwright-browser.cjs     browser preload used by the runner
+tool       support/cornhole-reach.cjs

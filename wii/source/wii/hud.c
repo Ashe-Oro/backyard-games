@@ -190,11 +190,12 @@ static void help_legend(const Game *g, const Input *in) {
     /* 0.1.4 bottom bar: B state, picker (D-pad up/down), surface (A), stance (D-pad left/right) */
     snprintf(status, sizeof status, "%s  \x18\x19 %s  A %s  \x1b\x1a MOVE", state, throw_type_names[g->arc],
              g->side[t] == SIDE_STICKY ? "STICKY" : "SLICK");
-    float y = 480 - 40;
+    /* A gripped bag dips to y=429. Keep even its lower edge above the status strip. */
+    float y = GAME_STATUS_Y;
     if (g->help_shown) {
         /* input_help_text split into TV-safe lines at its ' | ' separators */
         char lines[10][48]; int n = 0;
-        const char *s = input_help_text;
+        const char *s = gfx_widescreen ? input_help_text : input_help_compact;
         while (*s && n < 10) {
             const char *e = strstr(s, " | ");
             size_t len = e ? (size_t)(e - s) : strlen(s);
@@ -205,7 +206,7 @@ static void help_legend(const Game *g, const Input *in) {
         }
         float w = 0;
         for (int i = 0; i < n; i++) w = fmaxf(w, gfx_text_width(lines[i], 1));
-        float h = n * 16 + 8, x = 28, top = y - h - 6;
+        float h = n * 16 + 8, x = GAME_HELP_X + 6, top = y - h - 6;
         gfx_rect(x - 6, top, w + 12, h, rgba(TEAL, 0xd8));
         for (int i = 0; i < n; i++) gfx_text(x, top + 4 + i * 16, 1, rgb(CREAM), lines[i]);
     }
@@ -323,10 +324,10 @@ static void panel(const Game *g) {
         }
         snprintf(buf, sizeof buf, "\"%s\"", o->nick); gfx_text_center(UI_CX, y + 146, 1, rgb(CREAM), buf);
         wrap_center(UI_CX, y + 166, w - 30, rgb(CREAM), o->taunt);
-        const char *style = o->style; char up[16]; size_t i = 0; for (; style[i] && i < 15; i++) up[i] = (char)(style[i] >= 'a' && style[i] <= 'z' ? style[i] - 32 : style[i]); up[i] = 0;
-        snprintf(buf, sizeof buf, "%s " DOT " %s", up, o->circuit == 0 ? "CALM AIR" : o->circuit == 1 ? "LIGHT WIND" : "STRONG WIND");
+        game_rival_conditions(o, buf, sizeof buf);
         gfx_text_center(UI_CX, y + 206, 1, rgb(GOLD), buf);
-        menu_list(g, UI_CX, y + 250, 220);
+        gfx_text_center(UI_CX, y + 230, 1, rgb(CREAM), game_rival_tip(o->level));
+        menu_list(g, UI_CX, y + 264, 220);
         break;
     }
     case UI_CHAMPION: {
@@ -356,7 +357,7 @@ static void panel(const Game *g) {
             gfx_text_center(UI_CX, y + 44, 1, rgb(CREAM), buf);
             snprintf(buf, sizeof buf, "%d - %d", g->scores[0], g->scores[1]);
             gfx_text_center(UI_CX, y + 68, 2, rgb(CREAM), buf);
-            gfx_text_center(UI_CX, y + 110, 1, rgb(CREAM), g->winner == 0 ? "Next rival unlocked!" : "Try again.");
+            gfx_text_center(UI_CX, y + 110, 1, rgb(CREAM), game_career_note(g));
             if (!g->save_ok) gfx_text_center(UI_CX, y + 132, 1, rgba(CREAM, 0xb0), "Progress won't save on this device.");
             menu_list(g, UI_CX, y + 170, 220);
             break;
@@ -390,7 +391,8 @@ static void panel(const Game *g) {
     case UI_CONFIRM_QUIT: case UI_CONFIRM_NEW_CAREER: {
         float h = 130, y = 175; card(x, y, w, h);
         gfx_text_center(UI_CX, y + 16, 2, rgb(GOLD), g->ui == UI_CONFIRM_QUIT ? "QUIT?" : "NEW CAREER?");
-        menu_list(g, UI_CX, y + 62, 160);
+        if (g->ui == UI_CONFIRM_NEW_CAREER) gfx_text_center(UI_CX, y + 49, 1, rgb(CREAM), "Erase your current career?");
+        menu_list(g, UI_CX, y + 72, 160);
         break;
     }
     case UI_MUSIC: {
@@ -515,8 +517,7 @@ void hud_draw_wiimote_debug(const Input *in, const InputSample *latest,
     const InputStats *st = &in->stats;
     const InputSlot *slot = &in->slots[in->active_slot];
     unsigned remote = in->channels[in->active_slot] + 1;
-    /* At 4:3 the box starts at x=324, just clear of the expanded help at x=322.
-     * Its top clears the wind card, and its bottom clears the help legend. */
+    /* Keep the diagnostic overlay clear of the help legend. */
     const float w = 304, h = DEBUG_LINES * DEBUG_LINE_HEIGHT + 8;
     float x = UI_W - 12 - w, y = 434 - h;
     gfx_rect(x, y, w, h, rgba(TEAL, 0xf0));

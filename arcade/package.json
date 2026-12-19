@@ -9,7 +9,7 @@
     "build:site": "node build.mjs --site",
     "build:windows": "node build.mjs --windows",
     "build:linux": "node build-linux.mjs",
-    "test": "node --test tests/*.test.mjs",
+    "test": "node --test tests/*.test.mjs cabinet-snapshots/1.0.8/tests/*.test.mjs",
     "start": "electron ."
   },
   "devDependencies": {

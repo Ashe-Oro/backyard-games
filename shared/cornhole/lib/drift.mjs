@@ -380,7 +380,7 @@ const OVERRIDES={
   value:t=>{const arg=norm(t);return arg==='M.spin'?true:/^isHuman\(team\)\?0:M\.spin$/.test(arg)?false:null;}}),
  POWER_INPUT:src=>{
   if(typeof src.trackball==='string'&&has(src.trackball,anyOf(E('peakSpeed / this.config.powerSpeed'),E('$OBJ.peakSpeed / this.config.powerSpeed')))&&declared(src.trackball,'SPEED_WINDOW_MS'))return {value:'swing-speed'};
-  if(typeof src.controls==='string'&&has(src.controls,E('distance / FULL_POWER_PULL'))&&declared(src.controls,'FULL_POWER_PULL'))return {value:'pull-distance'};
+  if(typeof src.controls==='string'&&has(src.controls,anyOf(E('distance / FULL_POWER_PULL'),E('(distance - CANCEL_PX) / Math.min(FULL_POWER_PULL, usable)')))&&declared(src.controls,'FULL_POWER_PULL'))return {value:'pull-distance'};
   return {value:null};
  },
  SPEED_WINDOW_MS:decl('SPEED_WINDOW_MS','trackball'),

@@ -313,3 +313,50 @@ test('shot arrow holds 2000 ms then fades; cancellation clears timer and hides i
  assert.equal(timer,null);assert(!element('swipe-feedback').classList.contains('shown'));
  assert.match(page,/#swipe-feedback\{[^}]*transition:opacity .4s ease-out/);
 });
+
+// Drive the real menu, native reports and animation frames together. Running
+// calibration.tick() in isolation misses the menu and pause eligibility gates.
+for(const phase of ['menu','aim'])test('calibration from '+phase+' waits, saves one stroke or cancels without throwing',()=>{
+ for(const mode of ['idle','continuous','cancel']){
+  const saved=[],elements=new Map();
+  let frame,report,now=1000;
+  const state={phase,paused:false,bags:[],scores:[0,0],side:['slick','slick'],thrower:0,arc:1};
+  const host={state,pause:value=>state.paused=value,hideArrow(){},round:()=>({pts:[0,0]}),throw:()=>assert.fail('game throw')};
+  const el=id=>{
+   if(!elements.has(id))elements.set(id,{classList:{toggle(){}},dataset:{},querySelectorAll:()=>[],addEventListener(){}});
+   return elements.get(id);
+  };
+  const context={Trackball,TurnInput,settings,profileSettings,previousSettings,legacySettings,p1Action,PLACEMENT_STEP,legendMarkup,
+   performance:{now:()=>now,timeOrigin:0},requestAnimationFrame:fn=>frame=fn,renderKeys(){},loadKeysTucked(){},
+   localStorage:{getItem(){},setItem:(key,value)=>saved.push([key,JSON.parse(value)])},
+   window:{__arcadeHost:host,addEventListener(){},cabinetInput:{subscribe:fn=>report=fn}},
+   console:{info(){}},document:{body:{append(){},classList:{toggle(){}}},documentElement:{hasAttribute:()=>true},
+    querySelectorAll:()=>[],createElement:el,getElementById:el,addEventListener(){}}};
+  runInNewContext(source.slice(source.indexOf('const host='),source.indexOf('const {setupMusic}=')),context);
+  report({kind:'status',mice:['trackball'],pads:[]});
+  el('arcade-config').onclick();el('arcade-calibrate').onclick();frame(now+=500);
+  assert(state.paused);assert.equal(el('arcade-calibration').hidden,false);
+  for(let i=0;i<(mode==='continuous'?40:2);i++){
+   report({kind:'motion',x:0,y:-30,at:now+=20});frame(now);
+  }
+  if(mode==='cancel')el('arcade-calibration-cancel').onclick();
+  if(mode==='idle'){frame(now+159);assert.equal(saved.length,0);}
+  frame(now+160);frame(now+500);
+  assert.equal(saved.length,mode==='cancel'?0:1);
+  if(saved.length){assert.equal(saved[0][0],'backyard-arcade-v9');assert.equal(saved[0][1].powerSpeed,1500/.7);}
+  assert.equal(el('arcade-settings').hidden,false);assert.equal(el('arcade-calibration').hidden,true);
+  assert(state.paused);assert.equal(state.bags.length,0);
+ }
+});
+test('effects level cycles to mute independently of music',()=>{
+ const button={},calls=[];
+ const effects={volume:.6,setVolume(value){this.volume=value;},unlock(){},play(name){calls.push(name);}};
+ const controls=source.slice(source.indexOf('if(host.effects){'),source.indexOf('window.__arcade={music'));
+ runInNewContext(controls,{host:{effects},$:id=>{assert.equal(id,'arcade-effects');return button;}});
+ assert.equal(button.textContent,'EFFECTS 60%');
+ for(const volume of [.4,.2,0,1]){
+  button.onclick();assert.equal(effects.volume,volume);
+  assert.equal(button.textContent,'EFFECTS '+volume*100+'%');
+ }
+ assert.equal(calls.at(-1),'board');
+});

@@ -17,7 +17,10 @@ function physics(original=false){
  const target={deckG:{getWorldQuaternion(q){return q.setFromAxisAngle(new THREE.Vector3(1,0,0),TH)},matrixWorld:new THREE.Matrix4().compose(new THREE.Vector3(0,FRONT_H,BOARD_Z),new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),TH),new THREE.Vector3(1,1,1))}};
  const HOLE_WORLD=new THREE.Vector3();
  `+source.slice(source.indexOf('const boardInv ='),source.indexOf('// ---------- bag physics'))+body+
- '\nglobalThis.api={newBody,launch,step,collide,simulate,HOLE_LOCAL,TH,G_N,G_LOCAL};',ctx);
+ source.slice(source.indexOf('function applyPracticeWind('),source.indexOf('function nextTurn('))+
+ 'const M={practice:false,career:false,phase:"flying",paused:true};function renderHud(){}'+
+ '\nglobalThis.api={newBody,launch,step,collide,simulate,HOLE_LOCAL,TH,G_N,G_LOCAL,activeWind:wind,'+
+ source.match(/ wind\(enabled\)\{[^\n]*/)[0]+'};',ctx);
  return ctx.api;
 }
 const api=physics();
@@ -47,7 +50,23 @@ test('zero-spin CPU calibration matches original slide arithmetic for every WIN 
 });
 test('spun sliders retain blocker contacts and wake a resting bag',()=>{
  const a=api.newBody(0),b=api.newBody(1);a.state='slide';b.state='board';a.lp.set(0,.016,api.HOLE_LOCAL.z+.4);b.lp.set(0,.016,a.lp.z-.14);a.lv.set(0,0,-2);a.curl=landingCurl(1,'slick');
- api.collide([a,b]);assert.equal(b.state,'slide');assert(b.lv.z<0);api.step(a,1/240);assert(Number.isFinite(a.lp.x));
+ const cues=[];api.collide([a,b],{play:name=>cues.push(name)});
+ assert.deepEqual(cues,['hit']);assert.equal(b.state,'slide');assert(b.lv.z<0);api.step(a,1/240);assert(Number.isFinite(a.lp.x));
+});
+
+test('toggling after 30 physics steps leaves the 10 mph Normal / Slick shot unchanged',()=>{
+ function replay(toggle){
+  const game=physics(),b=game.newBody(0,'slick');
+  game.wind(true);Object.assign(game.activeWind,{mph:10,angle:Math.PI/2,x:.25,z:0});
+  game.launch(b,0,.67,0,0,1);
+  for(let i=0;i<1920;i++){
+   if(i===30&&toggle)game.wind(false);
+   game.step(b,1/240);
+   if(['board','in','grass','removed'].includes(b.state))break;
+  }
+  assert.equal(b.state,'board');return b.p.toArray();
+ }
+ assert.deepEqual(replay(true),replay(false));
 });
 
 // Run the production launch and physics through first deck contact, then rest.

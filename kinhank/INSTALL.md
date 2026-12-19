@@ -75,8 +75,8 @@ To do the same steps by hand:
    InternalResolution = 3
    ```
 
-4. Set the MAYFLASH DolphinBar to **mode 4**. Pair two Wii Remotes to the bar; in Dolphin,
-   confirm Wii Remote 1 and 2 are **Real Wii Remote**. The ini is keyed to
+4. Set the MAYFLASH DolphinBar to **mode 4**. Pair one or two Wii Remotes to the bar.
+   In Dolphin, confirm Wii Remote 1 and 2 are **Real Wii Remote**. The ini is keyed to
    disc ID `BYCEAO`, independent of the ISO filename. The game uses buttons and
    the accelerometer only (no sensor bar / pointer).
 5. Set graphics backend **Vulkan** and confirm the game boots in NTSC /
@@ -89,10 +89,15 @@ To do the same steps by hand:
 6. Virtual SD: enable it and make sure it's writable. Saves go to
    `sd:/apps/backyardcornhole/data/save.dat`.
 7. Launch the ISO from the Wii ROM list. Properties must show game ID **BYCEAO**,
-   region USA. Check both players' connection, menu input and tosses, including
-   reconnects. In **2 PLAYER**, Red plays with Wii Remote 1 and Blue with Wii
-   Remote 2. If the game shows **CONNECT REMOTE 2**, connect the second Remote
-   and release B. To share one Remote, press A on Remote 1 at that prompt.
+   region USA. In **2 PLAYER**, the game checks all four slots. Red keeps the
+   primary Remote and Blue gets the first other connected Remote. Verify that
+   only the assigned Remote can throw and edit that player's hand setting.
+8. With one Remote, use the D-pad and **A** to choose **Connect second Wiimote**
+   and press **1+2** on the second Remote, or select **Play 2 players with one
+   Wiimote**. Connect a second Remote during shared play and check that it takes
+   over on Blue's next turn. Disconnect during a grip and verify that play pauses
+   with the bag and score intact. Reconnect or select shared play, release B,
+   then grip again to retry.
 
 Fallback: if the per-game ini still isn't picked up after a world-readable
 `ls -l`, set the **global** Wii Remote 1 (and 2) source to Real Wii Remote in
@@ -103,9 +108,19 @@ installing it with `chmod 666`.
 Hold B, swing back, then release B after the forward swing passes the bottom. Swing harder
 for more power. Swing left or right to aim and twist your wrist to curl the bag. D-pad up/down picks
 KOBE / NORMAL / SLIDER (the only control for height); D-pad left/right slides
-along the foul line. -/+ do nothing in play. The pointer is never used. The
+along the foul line. **A** switches SLICK/STICKY, **2** resets the bag,
+**1** toggles help and **HOME** pauses. -/+ do nothing in play. The pointer is never used. The
 version (v0.1.13) shows on the STRAP ON! screen and in the bottom-right corner. Choose
 LEFT/RIGHT hand for each player in SETTINGS using their assigned Remote. Hold
 1+2 for two seconds to toggle live swing diagnostics. Press A during play
 with the overlay open to show the five-pose
 calibration page. See [Wiimote input](../wii/INPUT.md#trace-hooks-and-timing-limits) for the CSV capture location.
+
+## Throw checks for the 0.1.13 controls
+
+Check the direction arrow and held bag with help open at both stance limits
+in 4:3 and 16:9. The live arrow and **LAST SHOT** use the same power scale.
+Pair the recorded swing reports with grip, hand, intended strength, height,
+surface, release timing, displayed percentage and landing or rejection for
+each attempt. Repeat with two players and both hands before and after SET POWER.
+Check that an early release keeps the bag and the previous **LAST SHOT**.

@@ -27,8 +27,9 @@ make -C wii smoke OUT=/workspace/uploads/wii-game   # isolated 25-second NoGUI c
 Hold **B**, swing back, and **let go of B** after the forward swing passes the bottom. Swing harder for more power. Swing left/right
 aims; wrist twist / lateral motion at release curls the bag (mirrored for LEFT HAND). **D-pad ↑/↓** picks
 KOBE / NORMAL / SLIDER (the only control for the arc), **←/→** steps along the foul line, **A** SLICK/STICKY,
-**2** reset bag, **1** help (−/+ do nothing in play; they adjust settings in menus),
-**HOME** pause (RESUME · CLEAR BOARD · HAND · SETTINGS · MAIN MENU · QUIT). Hold **1+2** for two
+**2** reset bag, **1** help. −/+ adjust settings in menus only.
+**HOME** pauses for RESUME, HAND, MUSIC, SETTINGS, MAIN MENU and QUIT.
+Practice also offers CLEAR BOARD, which keeps your stats. Hold **1+2** for two
 seconds to toggle swing diagnostics. Press **A** on the live overlay to open pose calibration.
 
 ## Layout

@@ -13,7 +13,7 @@ Backyard Games has a buildless home page at `/` and five static Three.js games:
 
 All five support practice and same-screen two-player games. New games also have CPU matches, first-visit rules, pause and practice clear. Shared new-game rendering and controls are in `yard-games/engine.js`; independently tested scoring is in `yard-games/rules.mjs`. Source rule links appear in each new game’s How to Play dialog.
 
-Both games use distance-based pull-down-and-release throws: grab the bag or ball, drag sideways to position it, pull down for power and diagonally to aim, then release. Return to the starting point to cancel. All five games share a power-colored arrow and faint full-power reference (`yard-games/power-arrow.js`): blue through green/yellow/orange to red. Arrow length scales with power, and release retains the same color and length. Cornhole reflects its calibrated physical throw power. Cornhole retains PUSH / NORMAL / KOBE throw heights and bag surfaces. Both games are linked from their menus.
+Cornhole and Beer Pong use distance-based throws. To play, grab the bag or ball, drag sideways to position it, pull down for power and diagonally to aim, then release. Return to the starting point to cancel. All five games share a power-colored arrow and faint full-power reference (`yard-games/power-arrow.js`): blue through green/yellow/orange to red. Arrow length scales with power, and release retains the same color and length. Cornhole reflects its calibrated physical throw power. Cornhole retains PUSH / NORMAL / KOBE throw heights and bag surfaces.
 Beer Pong uses one throw per turn. Every mode allows one table bounce; a second bounce ends the shot. Every sink removes exactly one cup. CPU opponents mix arc and bounce shots. Swatting is disabled for both players via `beer-pong/features.mjs` (`FEATURES.swatting=false`), including hands, targets, cues and input. Each player gets one optional re-rack before throwing at 6, 4, 3 or 2 target cups. Practice refills restore the rack and re-rack allowance.
 
 ## Deployment
@@ -44,7 +44,8 @@ accepted pre-existing failures (they already fail at `a07afaa`), **legacy** Pyth
 ```bash
 npm ci --prefix arcade                                  # provides playwright-core
 node web/tests/run-manifest.mjs                         # serves web/ itself, runs modern + known-fail
-node web/tests/run-manifest.mjs --baseline-ref a07afaa  # also runs them on v1.0.3 and compares
+node web/tests/run-manifest.mjs --only cornhole_reach_check.cjs  # browser shots
+node web/tests/cornhole_game_check.mjs                  # offline, from a full checkout
 node web/tests/run-manifest.mjs --list                  # show the classification
 ```
 
@@ -80,13 +81,19 @@ Tournament tuning lives in `beer-pong/tournament.mjs`: each rival has shooting a
 
 ### Cornhole challenge
 
-Human pull power uses a continuous, steeper curve in `cornhole/controls.mjs`; the inverse keeps internal arc/surface calibration aligned. This roughly halves the normal-throw scoring tolerance without adding throw noise. Lob calibration remains usable on touchscreens. CPU releases keep their physical power values.
+Grab the bag and pull down. The first 12 CSS pixels are a cancel zone. From there power increases linearly, reaching full power at 90% of the space to the bottom of the screen or 400 more pixels, whichever comes first. Speed and hold time do not affect power. Return to the cancel zone before release to keep your bag. The camera stays fixed. A straight pull from either side stays in that lane.
+
+In calm Practice, check a Board finish, hole and overshoot for each height and surface. For a Push with Slick, place a blocker first using Normal and Sticky. The blocker slows the sliding bag. The browser check reports the three measured power percentages per combination. It covers portrait and landscape phones and desktop sizes up to 2560 × 1440.
+
+Round totals show both teams’ settled points before cancellation. If Blue knocks Red’s board bag into the hole and stays on the board, the change is Red +2 and Blue +1. With no other scoring bags, Red wins the round 3–1 and adds two match points.
+
+Pause to adjust or mute sound effects. Browser audio starts on interaction. Reduced motion suppresses throw trails, gusts and celebration particles. Keyboard users can activate menu buttons with Enter or Space. Pinch zoom remains available.
 
 Matches share one crosswind for both players throughout a round. The next round switches its direction and chooses a fresh strength. Casual matches use 6–10 mph; tournament circuits progress through 4–6, 6–9, 9–12 and 12–15 mph. The existing wind arrow and pennant show the conditions. Practice remains calm. No aim sway, new controls, board-size changes or scoring changes.
 
 Cornhole wind also drives faint world-space gust streaks (`cornhole/wind-streaks.js`). Density, length, speed and opacity scale with strength; calm weather and reduced-motion preferences hide them, and pausing freezes them. A separate seed and one draw call keep the effect independent of gameplay.
 
-Cornhole mobile bag choices start collapsed as a compact bottom-left button. Expanded choices open below the score area, with 44px targets; Pause provides menu access. Mobile starts compact even when an older saved preference says expanded. Game document entry assets use root-relative paths so clean and trailing-slash routes both load. Check with `tests/game_route_check.cjs` and `tests/cornhole_mobile_options_check.cjs`.
+Cornhole mobile bag choices start collapsed as a compact bottom-left button. Expanded choices open below the score area, with 44px targets; Pause provides menu access. Mobile starts compact and remembers its own choice separately from desktop. Game document entry assets use root-relative paths so clean and trailing-slash routes both load. Check with `tests/game_route_check.cjs` and `tests/cornhole_mobile_options_check.cjs`.
 
 Shot-strength feedback uses only the colored arrow in every game. Post-throw strength/direction coaching boxes are removed; scoring and round messages remain.
 

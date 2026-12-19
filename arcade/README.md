@@ -7,56 +7,48 @@ build under Ports. The website and its saves are separate.
 
 PLAY
 ----
-Optional backswing: A (back-left) sets clockwise spin and slides right;
-C (back-right) sets counterclockwise spin and slides left. B (straight back)
-or no backswing gives zero spin. Lean scales spin continuously to maximum at
-a diagonal. Forward 1 (left) and 3 (right) still aim left and right; forward
-speed sets power. Spin rotates the bag and curls its landing slide, not its
-flight. Sideways rolls can still place the bag. Backspin intent expires after
-2.5 seconds idle or on reset/turn change. Back-to-forward can pause briefly.
+Wait for the glow around the bag. Roll forward to throw. Speed sets power.
+Roll left or right of straight ahead to aim. A straight roll stays parallel
+to the center line from your chosen stance. Sideways rolls leave it in place.
+An optional back-left windup (A) hooks the landing right. Back-right (C)
+hooks left. Straight back or no windup gives zero spin. Slick slides farther
+than Sticky. A short arrow shows a soft roll and a filled guide shows full
+power. The arrow holds for two seconds after release, then fades.
 
 | P1 button | Index | In play | In menus |
 |---|---:|---|---|
-| Bottom 1 | 0 | Cycle Slider / Normal / Kobe | Confirm |
-| Bottom 2 | 1 | Cycle Slick / Sticky | Back / menu |
-| Bottom 3 | 2 | Position left, 0.10 step | No action |
-| Bottom 4 | 3 | Position right, 0.10 step | Confirm |
-| Top 1 | 4 | Unbound | Back / menu |
-| Top 2 | 5 | Reset ready bag and stroke to center | No action |
-| Top 3 | 6 | Unbound | No action |
-| Top 4 | 7 | Unbound | No action |
+| Top 1 | 0 | Cycle Slider / Normal / Kobe | Confirm |
+| Top 2 | 1 | Cycle Slick / Sticky | Back / menu |
+| Top 3 | 2 | Reset bag | No action |
+| Top 4 | 6 | Clear board in Practice | No action |
+| Bottom 1 | 3 | Move left 0.05 m | Confirm |
+| Bottom 2 | 4 | Move right 0.05 m | Back / menu |
+| Bottom 3 | 5 | Reset bag | No action |
+| Bottom 4 | 7 | Tuck or show KEYS | Tuck or show KEYS |
 
-Start/Select indices 8/9 retain pause/confirm behavior. Explicit Cabinet Setup
-bindings override defaults. Other pads retain their prior maps. One action per
-press; holding a button does not repeat. Position clamps to [-0.45, 0.45] with
-70 ms easing. Reset leaves thrown bags and scores alone.
+Buttons 8 and 9 pause during play. In menus, 8 goes back and 9 confirms.
+Each press acts once. Setup bindings override defaults except CLEAR and KEYS.
+Placement stops at ±0.45 m. RESET centers the ready bag and clears windup.
+CLEAR keeps Practice statistics. KEYS remembers your choice.
+The live board view and match and round scores stay visible in play.
 
-Keyboard fallback: H height, F surface, R reset, Enter select, Escape pause.
-F2 opens Cabinet Setup. Alt+F4 exits.
+Keyboard fallback uses H for height, F for surface, R for reset, Enter to
+select, Escape to pause and F2 for setup. Alt+F4 exits.
 
-Reset Bag centers the unthrown bag and clears its windup without consuming a
-throw, clearing the board, or changing scores. The gauge beside the bag shows
-actual throw power and keeps the previous shot visible for five seconds.
-The live board close-up is always on in play. Match and round points remain
-visible; round totals recount as bags settle.
+CALIBRATION AND CONDITIONS
+--------------------------
+CABINET SETUP offers FULL POWER and CALIBRATE TRACKBALL. Let the ball stop,
+roll forward firmly, then stop. A reference roll sets 70% power to leave
+headroom for harder throws. Calibration returns to setup without spending a
+bag. Escape cancels. Both the title and pause menu support calibration.
+The peak speed window is 80 ms. Factory full power is 6,048 counts per second.
+Stroke length (default 400 counts) limits release distance. Saved bindings
+and sensitivity survive upgrades. Old factory speeds migrate to the new
+default. A roll started too early needs a quiet interval before a new throw.
 
-CALIBRATION
------------
-Bindings and sensitivity carry over. Legacy spin OFF settings enable backswing
-spin on load; Cabinet Setup labels this Backswing spin. Human throw power is
-linear in accumulated forward trackball counts after sensitivity: 0 = 0%,
-200 = 50%, and 400 = 100%, regardless of report speed. Full-power counts are
-fixed at 400; Release counts defaults to 400 and is adjustable from 400–1200.
-A throw requires multiple reports at distinct timestamps, then one shot per gesture.
-Old speed-based powerSpeed values are discarded and release gates below 400
-are raised to 400 without resetting button bindings or sensitivity.
-Calibrate Trackball records a reference stroke through 400 current counts and
-adjusts sensitivity so its measured distance (including the final report) maps
-to 400 counts / full power. It does not measure counts per second.
-
-Slow sideways motion tolerates small downward sensor noise and eases into its
-position. A quiet period after each turn prevents residual motion launching
-the next bag. No device is grabbed and no global controller mapping is edited.
+Two-player wind defaults to calm. Setup changes apply next round. Practice
+changes apply between throws. Tournament wind follows the circuit. In MUSIC,
+cycle EFFECTS down to 0% to mute gameplay cues independently of music.
 
 NATIVE BATOCERA PACKAGE
 ----------------------
@@ -82,16 +74,26 @@ prepared in media/; their installation and Favorites verification remain pending
 
 DEVELOPMENT AND QA
 ------------------
-From arcade/: npm ci; npm test; npm run build:linux.
-Optional local Mac package: node build.mjs --mac.
-Browser/Electron regression scripts live in tests/. They accept NODE_PATH for
-the test driver, ELECTRON_PATH for the packaged app, CHROME_PATH for Chromium,
-and BASE_URL for the generated site. No test fixture is included in the game.
+From arcade/ run npm ci, npm test, then npm run build:linux.
+For an offline site only, run node build.mjs --site. For a local Mac smoke
+package, run node build.mjs --mac. Browser and Electron checks in tests/
+accept CHROME_PATH, ELECTRON_PATH, BASE_URL and SHOT_DIR where applicable.
 
-The build generates an isolated offline copy under arcade/dist/site. The build never edits canonical
-web files. Vercel excludes the whole arcade directory. Cabinet
-preferences use the standalone app's own profile. Preserve that profile during
-updates so calibration, mappings, music choice and tournament progress survive.
+The release source is cabinet-snapshots/1.0.8/resources-app. Site and app
+builds stage its renderer and vendor files plus web/cornhole/sfx.mjs. Desktop
+packages also use that release's Electron bridge. Builders check version,
+staged file equality and three speed traces. The 1.0.3 physics reference
+remains pinned separately. Vercel excludes the arcade tree.
 
-Read BACKLOG.md for implemented work, verification and the remaining physical
-playtest/installation tasks. Do not report the cabinet updated from a local build.
+Before deployment, keep a working rollback copy outside scanned ROM folders.
+Extract the archive and run the following from arcade/ against the extracted
+resources/app/dist/site, substituting its actual path.
+
+    node --input-type=module -e "import {verifySite} from './release.mjs'; await verifySite(process.argv[1])" /path/to/resources/app/dist/site
+
+Confirm v1.0.8 on screen, saved bindings and calibration, both calibration
+entry paths, one throw per ready glow, button placement, spin, arrow and
+CLEAR. Toggle wind in flight and verify the change waits until the next
+round. Test music and effects together and muted, then exit and relaunch.
+Retain the app profile for saves and settings. A local build does not
+establish the installed cabinet version.

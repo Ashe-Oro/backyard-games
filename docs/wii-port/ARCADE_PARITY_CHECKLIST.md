@@ -1,8 +1,14 @@
-# Arcade 1.0.3 → Wiimote parity checklist
+# Historical Arcade 1.0.3 → Wiimote parity checklist
+
+This table tracks the original port. For current controls and acceptance, use the
+[arcade 1.0.8 guide](../../arcade/README.md), [Wii 0.1.13 input guide](../../wii/INPUT.md)
+and [Kinhank 0.1.13 installation checks](../../kinhank/INSTALL.md).
+The arcade uses peak forward speed. Wii and Kinhank use peak forward acceleration
+over the 100 ms ending at B release. Record real throws before changing that calibration.
 
 Owner directive, Nov 15 2026. One row per feature from the pinned 1.0.3 controls and SPEC §2. **Status** describes the
 Wiimote path; **Game (wii/game)** says whether the game branch implements it and where. No camera/pointer/sensor bar
-is used anywhere (WPAD format `BTNS_ACC` only). Power remains swing SPEED, never distance.
+is used anywhere (WPAD format `BTNS_ACC` only).
 
 Legend: **mapped** = same function, Wiimote control; **adapted** = same purpose, Wii-appropriate form;
 **N/A** = cabinet hardware only (reason given); **open** = not implemented yet (tracked in FOLLOWUPS.md).
@@ -60,7 +66,7 @@ Legend: **mapped** = same function, Wiimote control; **adapted** = same purpose,
 | Keyboard fallback / F2 | Dev overlay (hold 1+2 at boot) | adapted | **open** — OSReport logging instead; overlay not built |
 | Scoreboard / team colors / pips | Persistent HUD | adapted | done — TOTAL/RND, pips, ROUND n / TO 21 / FINAL, round edge |
 | Turn banner / CPU turn | HUD; input disabled during flight/CPU | adapted | done |
-| Power meter / LAST SHOT meter | — | N/A — removed in arcade 1.0.7 (owner directive: no separate power meter); the Wii draws none | — |
+| Power display | Arcade 1.0.8 uses the combined arrow. Wii and Kinhank 0.1.13 also show LAST SHOT at upper right. | adapted | Check that the last accepted percentage survives scoring, the next aim and rejected attempts until a new throw launches. |
 | Combined direction + power arrow (arcade 1.0.6/1.0.7) | One compact arrow from the bag: direction = launch direction projected through the camera, length/fill = power on a faint full-power track, five-stop color ramp | mapped | done — live during the forward swing (after the top-of-backswing pause), holds 2 s after release, fades over 0.4 s; hidden by step/height/surface/reset/pause and by a swing that ends without a throw; mirrored for LEFT HAND; `core/arrow.c` + host tests |
 | Wind HUD / pennant / streaks | Wind panel, pennant, 24 gust streaks | adapted | done — streaks are a port of `wind-streaks.js` (same seed and maths, `GX_LINES`); hidden in calm air and on menu screens |
 | Board View inset | BOARD · 27 FT second viewport | adapted | done — clears colour + depth, restores state |

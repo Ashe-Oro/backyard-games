@@ -18,5 +18,5 @@ cleanup()
 assert writes==[('virtual',(1,62,0)),('virtual',(1,56,0)),('virtual',(0,0,0))],writes
 writes.clear(); held=[]; cleanup(); assert writes==[]
 held=[56]; cleanup(); assert writes==[('virtual',(1,56,0)),('virtual',(0,0,0))]
-`],{cwd:fileURLToPath(new URL('..',import.meta.url))});
+`],{stdio:'inherit',cwd:fileURLToPath(new URL('..',import.meta.url))});
 });

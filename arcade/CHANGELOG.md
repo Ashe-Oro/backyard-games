@@ -13,7 +13,13 @@ Future arcade releases are tagged `arcade-vX.Y.Z`, after the release-source reco
 ## [Unreleased]
 
 ### Changed
-- Repo layout only: the arcade build now reads the website's Cornhole files from `web/`. The game, controls and cabinet install are unchanged.
+- The release builders stage and check the 1.0.8 cabinet game, including speed-based trackball power and the matching Electron bridge. The 1.0.3 reference remains pinned.
+- Added independent sound effects volume, rival tips, circuit wind ranges, accurate knock announcements and a New Career confirmation.
+
+### Fixed
+- Calibration stays open from the title and pause menus until a stroke finishes or the player cancels.
+- Casual wind changes wait for the next round or the next Practice throw. Tournament wind stays with the circuit.
+- Practice retires invisible bags while retaining points and statistics.
 
 ## [1.0.8] - 2026-11-15
 
