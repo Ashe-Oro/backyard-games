@@ -29,6 +29,11 @@ const sizes=[[320,568],[390,844],[844,390],[1280,720]];
   const {p,errors,context}=await open(width,height),at=width+'x'+height+' ';
   await p.locator('#menu-help').click();
   assert(await p.locator('#help-dialog').evaluate(e=>e.scrollHeight<=e.clientHeight),at+'help fits without scrolling');
+  assert(await p.getByText('PUSH / NORMAL / KOBE sets throw height.').isVisible(),at+'help explains throw height on every device');
+  if(await p.locator('.help-diagram').isVisible()){
+   const [bag,arrow]=await Promise.all(['.help-bag','.help-arrow'].map(c=>p.locator(c).boundingBox()));
+   assert(arrow.y>=bag.y+bag.height,at+'help arrow points the pull down, below the bag');
+  }
   await p.locator('#help-done').click();
   // Practice: no bag allowance or score. The card appears, then follows the player's pull.
   await p.locator('#practice').click();await aim(p);

@@ -195,7 +195,7 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
 .ladder .current{padding-left:3px;background:var(--gold);color:var(--ink)!important}
 #game #panel .pd{font-size:10px}
 #game #panel .b{color:var(--blue)}
-.help-diagram{display:block;width:84px;height:96px;margin:0 auto}
+.help-diagram{display:block;width:84px;height:78px;margin:0 auto}
 .help-points{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
 .help-points span{padding:8px 4px;background:var(--ink);font-size:9px;line-height:1.7}
 .help-points b{display:block;font-weight:400;font-size:16px;color:var(--gold)}
@@ -222,7 +222,7 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
  .card-table :is(th,td){padding:9px 1px}
  .card-table tbody th{padding-left:5px}
 }
-@media(max-height:640px){#game .help-diagram{display:none}}
+@media(max-height:640px){#game .help-diagram{display:none}#game #help-dialog p{font-size:14px;line-height:1.5}}
 @media(max-height:480px){
  #game #turn{top:74px}
  #coach{top:112px}
@@ -230,7 +230,6 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
  #game .help-points{margin:8px 0}
  #game .help-points span{padding:5px}
  #game .help-keys{display:none}
- #game .game-dialog p:not(.eyebrow){margin:8px 0;font-size:14px;line-height:1.45}
  #game .card-table{margin:10px 0}
  .card-table :is(th,td){padding:5px 4px}
 }
@@ -274,7 +273,7 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
     </div>
   </div>
   <dialog class="game-dialog" id="pause-dialog" aria-labelledby="pause-heading"><h2 id="pause-heading">Paused</h2><label>Sound effects<input id="effects-volume" type="range" min="0" max="100" step="10"></label><div class="dialog-actions"><button id="resume-game" autofocus>Resume</button><button class="secondary" id="pause-help">How to play</button><button class="secondary" id="pause-menu">Main menu</button></div></dialog>
-  <dialog class="game-dialog" id="help-dialog" aria-labelledby="help-heading"><h2 id="help-heading">Pull. Release. Toss.</h2><svg class="help-diagram" viewBox="0 0 28 32" shape-rendering="crispEdges" aria-hidden="true"><path fill="#ffe16b" d="M13 0h2v1h1v1h1v1h-2v5h-2V3h-2V2h1V1h1z"/><path fill="#8c1f2a" d="M9 9h10v9H9z"/><path fill="#e8423c" d="M10 10h8v7h-8z"/><path fill="#fff4dc" d="M11 11h1v1h-1zM13 11h1v1h-1zM15 11h1v1h-1zM11 15h1v1h-1zM13 15h1v1h-1zM15 15h1v1h-1zM13 20h2v1h-2zM13 22h2v1h-2zM13 24h2v1h-2z"/><path fill="#fff1cf" d="M12 26h4v1h1v4h-1v1h-4v-1h-1v-4h1z"/></svg><p>Pull the bag down for power, then release.<br>Pull diagonally to aim the opposite way.<br>Slide it sideways to line up. Return it to the start to cancel.</p><div class="help-points"><span><b>1</b>ON THE BOARD</span><span><b>3</b>IN THE HOLE</span></div><p>Each round, only the difference counts. First to 21 wins.</p><p class="help-keys">Keys: H throw height · F bag surface · Esc pause</p><div class="dialog-actions"><button id="help-done" autofocus>Let’s play</button></div></dialog>
+  <dialog class="game-dialog" id="help-dialog" aria-labelledby="help-heading"><h2 id="help-heading">Pull. Release. Toss.</h2><svg class="help-diagram" viewBox="0 0 28 26" shape-rendering="crispEdges" aria-hidden="true"><g class="help-bag"><path fill="#8c1f2a" d="M9 0h10v9H9z"/><path fill="#e8423c" d="M10 1h8v7h-8z"/><path fill="#fff4dc" d="M11 2h1v1h-1zM13 2h1v1h-1zM15 2h1v1h-1zM11 6h1v1h-1zM13 6h1v1h-1zM15 6h1v1h-1z"/></g><path fill="#fff4dc" d="M13 10h2v1h-2zM13 12h2v1h-2zM13 14h2v1h-2z"/><g class="help-arrow" transform="translate(9 16)"><path fill="#172c32" d="M3 0h4v4h3v2H9v1H8v1H7v1H6v1H4V9H3V8H2V7H1V6H0V4h3z"/><path fill="#ffe16b" d="M4 1h2v4h2v1H7v1H6v1H4V7H3V6H2V5h2z"/></g></svg><p>Pull the bag down for power, then release.<br>Pull diagonally to aim the opposite way.<br>Slide it sideways to line up. Return it to the start to cancel.<br>PUSH / NORMAL / KOBE sets throw height.</p><div class="help-points"><span><b>1</b>ON THE BOARD</span><span><b>3</b>IN THE HOLE</span></div><p>Each round, only the difference counts. First to 21 wins.</p><p class="help-keys">Keys: H throw height · F bag surface · Esc pause</p><div class="dialog-actions"><button id="help-done" autofocus>Let’s play</button></div></dialog>
   <div id="panel" class="ol" hidden></div>
   <div id="boot"><b>BACKYARD<br><span>CORNHOLE</span></b><div id="boot-status" role="status">Setting up the yard…</div><button id="boot-retry" hidden>TRY AGAIN</button></div>
   <div id="err">WebGL unavailable.<br>Try Chrome or Safari.</div>
