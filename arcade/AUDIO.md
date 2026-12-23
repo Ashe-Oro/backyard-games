@@ -29,6 +29,15 @@ Music direction: relaxed instrumental acoustic funk, light blues or easygoing
 lo-fi, without vocals, hard drops or constant arcade jingles. A small rotating
 set should feel like a cookout radio, not a competitive countdown.
 
+## Gameplay effects in the 1.0.8 builder
+
+The offline site includes the procedural Web Audio cues from
+`web/cornhole/sfx.mjs`. A throw, grass landing, board landing, bag contact,
+hole drop and round result each have a distinct cue. In MUSIC, press EFFECTS
+to step down to 0% and again to restore full volume. Music volume and
+playback settings remain independent. A bare snapshot without this staged
+module or a host without Web Audio runs silently for gameplay effects.
+
 ## Local playlist implemented
 
 Pause menu → MUSIC. Choose a folder, or put files in the default location and

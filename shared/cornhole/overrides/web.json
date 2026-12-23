@@ -12,6 +12,6 @@
     { "name": "AIR_SPIN_RATE", "value": 3, "unit": "rad/s at full spin", "snippet": "b.spin = spin * 3;", "file": "game" },
     { "name": "FLIGHT_CURL", "value": "drift * 0.12 + spin * 0.10", "note": "older inline curl applied during flight", "snippet": "b.curl = drift * 0.12 + spin * 0.10;", "file": "game" },
     { "name": "HUMAN_SPIN", "value": false, "note": "human spin is suppressed at throw", "snippet": "isHuman(team) ? 0 : M.spin", "file": "game" },
-    { "name": "POWER_INPUT", "value": "pull-distance", "note": "touch/mouse drag distance; FULL_POWER_PULL px = full power", "snippet": "export const FULL_POWER_PULL=400;", "file": "controls" }
+    { "name": "POWER_INPUT", "value": "pull-distance", "note": "Linear after the cancel zone, scaled to available space and capped at FULL_POWER_PULL px.", "snippet": "Math.min(FULL_POWER_PULL,usable)", "file": "controls" }
   ]
 }

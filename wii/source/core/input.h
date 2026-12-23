@@ -17,7 +17,7 @@ typedef enum {
     INPUT_NAV_UP, INPUT_NAV_DOWN, INPUT_NAV_LEFT, INPUT_NAV_RIGHT,
     INPUT_ADJUST_MINUS, INPUT_ADJUST_PLUS,
     INPUT_CAL_MORE, INPUT_CAL_DONE, INPUT_CAL_RETRY, INPUT_PROFILE_CHANGED,
-    INPUT_WIIMOTE_JOINED
+    INPUT_WIIMOTE_JOINED, INPUT_SWING_REJECTED
 } InputAction;
 typedef struct {
     InputAction action;
@@ -68,6 +68,7 @@ typedef struct {
 void input_init(Input *input, InputSink sink, void *user);
 void input_connection(Input *input, unsigned channel, bool connected);
 void input_report_loss(Input *input); /* packet timing/queue loss: discard gesture, preserve spent */
+void input_expire(Input *input, uint64_t now_ms);
 void input_start_match(Input *input); /* lobby or solo; requires a fresh opening grip */
 bool input_has_second(const Input *input);
 bool input_start_two_player(Input *input, bool shared);
@@ -87,5 +88,6 @@ bool input_focus_hand(Input *input, unsigned slot);
 void input_blur_hand(Input *input);
 unsigned input_menu_channel(const Input *input, unsigned slot);
 extern const char input_help_text[];
+extern const char input_help_compact[];
 
 #endif

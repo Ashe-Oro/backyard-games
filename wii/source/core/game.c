@@ -33,6 +33,7 @@ static void timers_clear(Game *g) { memset(g->timers, 0, sizeof(g->timers)); }
 static void say(Game *g, const char *big, const char *small, int ms) {
     copy(g->msg_big, sizeof g->msg_big, big); copy(g->msg_small, sizeof g->msg_small, small ? small : "");
     g->msg_on = true;
+    g->swing_tip = false;
     for (int i = 0; i < 8; i++) if (g->timers[i].kind == T_HIDE_MSG) g->timers[i].kind = T_NONE;
     timer_add(g, T_HIDE_MSG, ms);
 }
@@ -69,6 +70,31 @@ bool game_menu_screen(const Game *g) { return g->ui != UI_NONE || g->connect_pro
 int game_last_shot_percent(const Game *g) {
     return swing_power_percent(g->last_shot_power);
 }
+const char *game_rival_tip(int level) {
+    static const char *const tips[BYC_RIVALS] = {
+        "Use NORMAL to land on the Board consistently.",
+        "Step sideways to get around her blocker.",
+        "Use KOBE to lob over bags in your way.",
+        "Try STICKY to stop a slide on the Board.",
+        "Take a safe Board point when Ted misses.",
+        "Twist your wrist to curl around a blocker.",
+        "Keep bags away from edges he can attack.",
+        "Aim into the wind. Bank a safe Board point."
+    };
+    return tips[level];
+}
+void game_rival_conditions(const Rival *rival, char *out, size_t capacity) {
+    static const int tiers[BYC_WIND_TIER_COUNT][2] = BYC_WIND_TIERS;
+    const int *tier = tiers[rival->circuit];
+    const char *style = rival->level == 0 ? "NORMAL / SLICK" : rival->style;
+    snprintf(out, capacity, "%s  WIND %d-%d MPH", style, tier[0], tier[0] + tier[1] - 1);
+    for (size_t i = 0; i < capacity && out[i]; i++)
+        if (out[i] >= 'a' && out[i] <= 'z') out[i] -= 'a' - 'A';
+}
+const char *game_career_note(const Game *g) {
+    if (g->winner == 0) return g->fight >= BYC_RIVALS ? "All eight rivals defeated!" : "Next rival unlocked!";
+    return g->last_miss_tip ? g->last_miss_tip : game_rival_tip(g->fight);
+}
 
 /* ---------------- menus ---------------- */
 static MenuItem *menu_add(Game *g, MenuItemId id, const char *label) {
@@ -90,7 +116,11 @@ static void menu_values(Game *g) {
         case MI_POWER_BLUE: snprintf(it->value, sizeof it->value, "- %d%% +", (int)lround(p1->effort_scale * 100)); break;
         case MI_CURL_RED: snprintf(it->value, sizeof it->value, "- %d%% +", (int)lround(p0->spin_strength * 100)); break;
         case MI_CURL_BLUE: snprintf(it->value, sizeof it->value, "- %d%% +", (int)lround(p1->spin_strength * 100)); break;
-        case MI_WIND: copy(it->value, sizeof it->value, g->save.wind_on ? "ON" : "CALM"); break;
+        case MI_WIND:
+            if (g->paused) copy(it->label, sizeof it->label, g->career_match ? "CASUAL WIND" :
+                                g->practice ? "WIND NEXT BAG" : "WIND NEXT ROUND");
+            copy(it->value, sizeof it->value, g->save.wind_on ? "ON" : "CALM");
+            break;
         case MI_MUSIC_TOGGLE:
             copy(it->label, sizeof it->label, g->music && g->music->enabled ? "PAUSE MUSIC" : "PLAY MUSIC");
             it->disabled = !g->music || !music_can_toggle(g->music);
@@ -177,7 +207,7 @@ static void clear_bags(Game *g) {
  * collided with or drawn again) are squeezed out first, keeping insertion order and banking their
  * points; then the arrays double. Nothing visible is ever dropped and there is no bag limit. */
 static bool reserve_bag(Game *g) {
-    if (g->nbags < g->bag_cap) return true;
+    if (!g->practice && g->nbags < g->bag_cap) return true;
     int n = 0;
     for (int i = 0; i < g->nbags; i++) {
         const Bag *b = &g->bags[i];
@@ -253,6 +283,7 @@ static bool start_game(Game *g, bool practice, bool vs_cpu, bool career, bool sh
     g->connect_prompt = false;
     g->vs_cpu = vs_cpu; g->exact = false;
     g->career_match = career;
+    g->last_miss_tip = NULL;
     g->practice = practice; g->practice_throws = g->practice_in = g->practice_on = 0;
     g->heights[0] = g->heights[1] = 1;
     g->rival_color = career ? byc_roster[g->fight].color : 0x2f5fe8;
@@ -285,6 +316,7 @@ static void next_turn(Game *g) {
     if (g->phase == PH_MENU || g->phase == PH_INTRO || g->phase == PH_CHAMPION) return;
     if (!g->practice && g->k >= BYC_BAGS_PER_INNING) { g->phase = PH_SETTLE; return; }
     int t = game_thrower(g);
+    if (g->practice) apply_wind_setting(g);
     g->aim = 0; g->arc = (BagArc)g->heights[t]; g->meter = 0;
     if (game_is_human(g, t)) {
         g->phase = PH_AIM;
@@ -390,6 +422,7 @@ static bool throw_bag(Game *g, double power, double drift, int team) {
     g->active = g->nbags++;
     g->phase = PH_FLYING; g->meter = power;
     g->last_shot = true; g->last_shot_power = power;
+    if (g->swing_tip) g->msg_on = false;
     if (human) {
         /* Use the actual launch yaw and the recorded controller power. */
         g->arrow_on = true; g->arrow_live = false; g->arrow_age_ms = 0;
@@ -406,19 +439,13 @@ bool game_throw(Game *g, double power, double aim, double spin) {
     return throw_bag(g, clampd(power, 0, 1), 0, game_thrower(g));
 }
 
-static void team_list_add(char *out, size_t cap, int team) {
-    size_t len = strlen(out);
-    snprintf(out + len, cap - len, "%s%s", len ? " + " : "", TEAM[team]);
-}
-
 static void after_throw(Game *g) {
     Bag *b = &g->bags[g->active]; g->active = -1;
-    int nin = 0, noff = 0;
-    char in_list[64] = "", off_list[64] = "";
+    bool nin = false, noff = false;
     for (int i = 0; i < g->nbefore; i++) {
         BagState s = g->before[i], now = g->bags[i].state;
-        if (s != BAG_IN && now == BAG_IN) { nin++; team_list_add(in_list, sizeof in_list, g->bags[i].team); }
-        if (s == BAG_BOARD && !bag_on_deck(&g->bags[i]) && now != BAG_IN) { noff++; team_list_add(off_list, sizeof off_list, g->bags[i].team); }
+        if (s != BAG_IN && now == BAG_IN) nin = true;
+        if (s == BAG_BOARD && !bag_on_deck(&g->bags[i]) && now != BAG_IN) noff = true;
     }
     Vec3 hole = byc_board.hole_world; hole.y += 0.1;
     if (b->state == BAG_IN || nin) fx(g, FX_CELEBRATE, hole, 0);
@@ -429,17 +456,27 @@ static void after_throw(Game *g) {
     }
     else if (b->dead) say(g, "GROUNDER", "GRASS FIRST - NO SCORE", 1300);
     else say(g, b->off_board ? "OFF THE BOARD" : "MISS", "0", 1100);
-    if (nin) {
+    if (nin || noff) {
         Timer *t = timer_add(g, T_SAY_LATER, 900);
-        if (t) { copy(t->big, sizeof t->big, "KNOCKED IN!"); snprintf(t->small, sizeof t->small, "%.36s BAG +3", in_list); t->say_ms = 1400; }
-        fx(g, FX_HOLE_BURST, hole, 0);
-    } else if (noff) {
-        Timer *t = timer_add(g, T_SAY_LATER, 900);
-        if (t) { copy(t->big, sizeof t->big, "KNOCKED OFF!"); snprintf(t->small, sizeof t->small, "%.36s BAG", off_list); t->say_ms = 1400; }
+        if (t) {
+            /* live still holds the previous settled totals. Include the new bag and all contacts. */
+            Lie now = game_lie(g);
+            int red = now.pts[0] - g->live.pts[0], blue = now.pts[1] - g->live.pts[1];
+            copy(t->big, sizeof t->big, nin && noff ? "KNOCKED IN & OFF" : nin ? "KNOCKED IN!" : "KNOCKED OFF!");
+            if (g->practice) snprintf(t->small, sizeof t->small, "RED %+d", red);
+            else snprintf(t->small, sizeof t->small, "ROUND  RED %+d  BLUE %+d", red, blue);
+            t->say_ms = 1400;
+        }
+        if (nin) fx(g, FX_HOLE_BURST, hole, 0);
+    }
+    if (g->career_match && b->team == 0 && b->state != BAG_BOARD && b->state != BAG_IN) {
+        if (b->off_board) g->last_miss_tip = "Slid off? Try STICKY for less slide.";
+        else if (b->lp.z > 0) g->last_miss_tip = "Short throw? Swing forward a little harder.";
+        else if (b->lp.z < -BYC_L) g->last_miss_tip = "Went long? Ease up on your forward swing.";
+        else g->last_miss_tip = "Missed wide? Aim a little into the wind.";
     }
     if (g->practice) { g->practice_throws++; g->practice_in += b->state == BAG_IN; g->practice_on += b->state == BAG_BOARD; }
     g->k++; g->phase = PH_WAIT;
-    apply_wind_setting(g);
     timer_add(g, T_NEXT_TURN, nin || noff ? 1500 : 750);
 }
 
@@ -576,11 +613,13 @@ void game_menu_select(Game *g, MenuItemId id) {
     case MI_SETPOWER_BLUE: begin_setpower(g, 1); break;
     case MI_WIND:
         g->save.wind_on = !g->save.wind_on; mark_save(g); menu_values(g);
-        if (g->phase != PH_MENU && g->phase != PH_INTRO && g->phase != PH_CHAMPION) apply_wind_setting(g);
+        /* Competitive changes wait for begin_inning. Practice can change between shots. */
+        if (g->practice && g->phase == PH_AIM) apply_wind_setting(g);
         break;
     case MI_RESET_SETTINGS:
         for (int s = 0; s < 2; s++) set_profile(g, s, swing_default_profile());
         g->save.wind_on = false; mark_save(g); menu_values(g);
+        if (g->practice && g->phase == PH_AIM) apply_wind_setting(g);
         break;
     case MI_BACK:
         if (ui == UI_SETTINGS) open_ui(g, g->settings_return == UI_PAUSE ? UI_PAUSE : UI_TITLE);
@@ -722,6 +761,21 @@ void game_input(Game *g, const InputEvent *e) {
     if (g->input && (g->input->disconnect_pause || e->slot != (unsigned)t ||
                      e->channel != g->input->channels[t] || !g->input->connected[e->channel])) return;
     switch (e->action) {
+    case INPUT_SWING_REJECTED: {
+        static const char *const tips[SWING_REJECT_COUNT] = {
+            [SWING_REJECT_NO_SWING] = "Hold B and swing back and forth",
+            [SWING_REJECT_BACKSWING] = "Finish the forward swing",
+            [SWING_REJECT_BEFORE_BOTTOM] = "Release B a little later",
+            [SWING_REJECT_TOO_WEAK] = "Swing forward more firmly",
+            [SWING_REJECT_TOO_LATE] = "Release B a little sooner",
+            [SWING_REJECT_REPORT_GAP] = "Remote signal lost. Release B"
+        };
+        if (e->toss.reject > SWING_REJECT_NONE && e->toss.reject < SWING_REJECT_COUNT) {
+            say(g, "TRY AGAIN", tips[e->toss.reject], 2200);
+            g->swing_tip = true;
+        }
+        break;
+    }
     case INPUT_THROW:
         if (g->input && e->toss.release == SWING_B_UP)
             g->position[t] = input_stance(g->input, (unsigned)t, e->toss.release_ms);
@@ -762,7 +816,7 @@ void game_update(Game *g, double dt, uint64_t now_ms) {
     Input *in = g->input;
 
     if (in) {
-        swing_expire(&in->detector, now_ms);
+        input_expire(in, now_ms);
         if (g->connect_prompt) {
             if (g->connect_at_start) {
                 if (input_has_second(in)) start_game(g, false, false, false, false);

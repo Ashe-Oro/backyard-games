@@ -12,17 +12,13 @@
 #include <wiiuse/wpad.h>
 
 #include "../core/game.h"
-#include "../core/save.h"
+#include "save_file.h"
 #include "input_wpad.h"
 #include "gfx.h"
 #include "scene.h"
 #include "hud.h"
 #include "music_wii.h"
 
-#define SAVE_DIR "sd:/apps/backyardcornhole/data"
-#define SAVE_DAT SAVE_DIR "/save.dat"
-#define SAVE_BAK SAVE_DIR "/save.bak"
-#define SAVE_TMP SAVE_DIR "/save.tmp"
 #define SWING_TRACE SAVE_DIR "/swing-trace.csv"
 #define SWING_TRACE_OLD SAVE_DIR "/swing-trace.1.csv"
 #define SWING_TRACE_LIMIT (1024 * 1024)
@@ -262,38 +258,6 @@ static void soak_drive(Game *g) {
 }
 #endif
 
-/* ---- saves: save.tmp -> flush/close -> save.dat => save.bak -> save.tmp => save.dat ---- */
-static bool read_file(const char *path, SaveData *out) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return false;
-    uint8_t buf[SAVE_MAX_BYTES + 1];
-    size_t n = fread(buf, 1, sizeof buf, f);
-    fclose(f);
-    return n <= SAVE_MAX_BYTES && save_decode(out, buf, n);
-}
-static bool load_save(SaveData *out) {
-    if (read_file(SAVE_DAT, out)) return true;
-    if (read_file(SAVE_BAK, out)) return true;
-    save_defaults(out);
-    return false;
-}
-static bool write_save(const SaveData *s) {
-    if (!fat_ok) return false;
-    uint8_t buf[SAVE_MAX_BYTES];
-    size_t n = save_encode(s, buf, sizeof buf);
-    if (!n) return false;
-    ensure_data_dir();
-    FILE *f = fopen(SAVE_TMP, "wb");
-    if (!f) return false;
-    bool ok = fwrite(buf, 1, n, f) == n;
-    ok = fflush(f) == 0 && ok;
-    ok = fclose(f) == 0 && ok;
-    if (!ok) return false;
-    remove(SAVE_BAK);
-    rename(SAVE_DAT, SAVE_BAK);          /* may fail on first save: no previous file */
-    return rename(SAVE_TMP, SAVE_DAT) == 0;
-}
-
 static void rumble_update(int frames_elapsed) {
     for (int ch = 0; ch < INPUT_CHANNELS; ch++) {
         if (rumble_left[ch] <= 0) continue;
@@ -407,7 +371,8 @@ int main(void) {
 
         if (game.save_dirty) {
             game.save_dirty = false;
-            if (!write_save(&game.save)) game.save_ok = false;
+            if (fat_ok) ensure_data_dir();
+            game.save_ok = fat_ok && write_save(&game.save);
         }
 
         float dip = 0;

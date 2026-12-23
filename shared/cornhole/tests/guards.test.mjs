@@ -120,7 +120,8 @@ test('NEGATIVE: old scoring kept as a comment while the active statement changes
 
 test('NEGATIVE: two active matches for one field are ambiguous and fail instead of taking the first',()=>{
  const s=editSource(realSources,'web','game',SCORE_IN,`${SCORE_IN}\n    if (b.state === 'in') { pts[b.team] += 2; inC[b.team]++; }`);
- fails(checkRecorded(data(),s),/^rule:points-in-hole: not found in web source \(ambiguous: 2 executable matches .*lines 636, 637/,'ambiguous scoring');
+ const line=s.web.game.split(SCORE_IN)[0].split('\n').length;
+ fails(checkRecorded(data(),s),new RegExp(`^rule:points-in-hole: not found in web source \\(ambiguous: 2 executable matches .*lines ${line}, ${line+1}\\)`),'ambiguous scoring');
  fails(approvalsOf(real,s),/^web rule:points-in-hole: changed from baseline a07afaa value 3 to null/,'ambiguous baseline');
  const w=editSource(realSources,'web','controls','const [minimum,steps]=','const [lo,hi]=[[4,3],[6,4],[9,4],[12,9]][circuit]??[6,5];\n const [minimum,steps]=');
  fails(checkRecorded(data(),w),/^wind:tiersByCircuit: not found in web source \(ambiguous/,'ambiguous wind');
@@ -241,7 +242,7 @@ test('test setup: the sole active M.first = scorer; is extracted as {value: true
   assert.equal(occurrences(realSources[platform].game,'M.first = scorer;'),1,`${platform}: expected exactly one M.first = scorer;`);
   assert.deepEqual(firstRule(realSources,platform),{value:true});
  }
- assert.match(realSources.web.game.split('\n')[904],/^ {4}M\.first = scorer;/,'web: the active statement is on line 905');
+ assert.match(realSources.web.game,/^ {4}M\.first = scorer;/m,'web: the active line must match the mutation fixture');
 });
 
 // Repro A: `<script>` text inside a comment or string of the already-open module script was taken as

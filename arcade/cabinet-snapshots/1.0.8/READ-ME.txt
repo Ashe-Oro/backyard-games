@@ -22,23 +22,17 @@ Keyboard: H height, F surface, R reset, Enter select, Escape pause, F2 setup.
 
 SETUP
 Adjust FULL POWER or choose CALIBRATE TRACKBALL.
-Roll forward hard, like a full-power throw.
+From the title or pause menu, let the ball stop, roll firmly and stop again.
+Your reference roll sets about 70% power. Escape cancels without saving.
 RESET SETTINGS restores the starting setup.
 
-NEW THIS ROUND
-The big power bar is gone. One compact arrow from your bag shows direction and power.
-A short arrow is a soft toss; a long, filled arrow is full power. The faint guide
-shows how much farther it can fill. Lean left or right to aim.
-It stays about two seconds after release, then fades.
-Line up left or right and roll straight: your bag stays on that side of the hole.
-Straight throws no longer auto-aim at the hole. Aim and backswing hooks still work.
-The CLEAR BOARD popup is gone. Top-right clears the board in Practice.
-Only bottom-right tucks the keys legend.
-Your running version is shown in the upper-right corner during play.
-The blue cooler has been removed from the yard.
-The vertical power bar fills with your throw power.
-It holds for about two seconds after your throw, then hides.
-A full-power roll is now a bit easier to reach.
+POWER AND CONDITIONS
+One arrow from your bag shows direction and power. A short arrow is a soft
+toss. A filled guide is full power. The arrow stays about two seconds after
+release, then fades. A straight roll stays on your side of the hole.
+Wind changes take effect next round in 2 PLAYER and between throws in Practice.
+Tournament wind follows the circuit. In a packaged build, MUSIC includes an
+independent EFFECTS control. The version appears at the upper right in play.
 
 SPINNER
 Pull back toward A for clockwise spin and a right hook; C spins left.

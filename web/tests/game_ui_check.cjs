@@ -12,7 +12,15 @@ const path=require('node:path');
   await page.route(url,r=>r.fulfill({body:source,contentType:'text/html'}));
   await page.goto(url);await page.waitForFunction(()=>!!window.__game);
   assert.equal(await page.locator('#help-dialog').isVisible(),false,'Help must be optional on a fresh visit');
-  await page.locator('#menu-help').click();
+  const viewport=await page.locator('meta[name=viewport]').getAttribute('content');
+  assert(!/maximum-scale|user-scalable/i.test(viewport));
+  assert.equal(await page.locator('#game>canvas').evaluate(el=>getComputedStyle(el).touchAction),'pinch-zoom');
+  const activate=async(id,key)=>{await page.locator(id).focus();await page.keyboard.press(key);};
+  await activate('#career','Enter');
+  await activate('#career-go','Space');
+  assert.match(await page.locator('#panel').innerText(),/NORMAL · SLICK · 4–6 MPH WIND/);
+  await activate('#back','Enter');await activate('#back','Space');
+  await activate('#menu-help','Space');
   assert(await page.locator('#help-dialog').isVisible());
   for(const [width,height] of [[390,844],[844,390]]){
    await page.setViewportSize({width,height});
@@ -22,9 +30,9 @@ const path=require('node:path');
   }
   await page.setViewportSize({width:1280,height:800});
   if(process.env.SHOTS)await page.screenshot({path:path.join(process.env.SHOTS,'first-visit-help.png')});
-  await page.locator('#help-done').click();await page.reload();await page.waitForFunction(()=>!!window.__game);
+  await activate('#help-done','Enter');await page.reload();await page.waitForFunction(()=>!!window.__game);
   assert.equal(await page.locator('#help-dialog').isVisible(),false,'Instructions must not repeat on reload');
-  await page.evaluate(()=>__game.startMatch({practice:true,vs:'2p',first:0}));
+  await activate('#practice','Enter');
   await page.waitForFunction(()=>__game.state.phase==='aim');
   for(const [width,height] of [[1280,800],[390,844],[844,390]]){
    await page.setViewportSize({width,height});
@@ -43,7 +51,7 @@ const path=require('node:path');
   await page.locator('#pause-button').hover();
   assert.equal(await page.evaluate(()=>__game.state.aim),0,'Hovering pause must not change aiming');
   await page.evaluate(()=>__game.throwWith(__game.state.sweet.mid));
-  await page.locator('#pause-button').click();
+  await activate('#pause-button','Space');
   assert.equal(await page.evaluate(()=>__game.state.paused),true);
   const frozen=await page.evaluate(()=>__game.state);
   await page.waitForTimeout(500);
@@ -72,7 +80,13 @@ const path=require('node:path');
   assert.equal(await page.evaluate(()=>__game.state.bags.length),0,'Leaving to menu cancels queued game events');
   assert.equal(await page.locator('#help-dialog').isVisible(),false);
   // Complete a physical two-player round and verify cancellation scoring.
-  await page.evaluate(()=>{__game.startMatch({vs:'2p',practice:false,first:0});__game._setWind(0,0);});
+  await page.evaluate(()=>__game.startMatch({vs:'2p',practice:false,first:0}));
+  const directions=['away','away and right','right','toward you and right','toward you','toward you and left','left','away and left'];
+  for(let i=-8;i<8;i++){
+   await page.evaluate(i=>__game._setWind(8,i*Math.PI/4),i);
+   assert.equal(await page.locator('#wind').getAttribute('aria-label'),'Wind blowing '+directions[(i+8)%8]+' at 8 miles per hour');
+  }
+  await page.evaluate(()=>__game._setWind(0,0));
   for(let i=0;i<8;i++){
    await page.waitForFunction(()=>__game.state.phase==='aim');
    await page.evaluate(()=>__game.throwWith(__game.state.thrower===0?__game.state.sweet.mid:0));
@@ -82,6 +96,9 @@ const path=require('node:path');
   const round=await page.evaluate(()=>({state:__game.state,lie:__game.lie()}));
   assert.equal(round.state.bags.length,8);const [red,blue]=round.lie.pts;
   assert.deepEqual(round.state.scores,[Math.max(0,red-blue),Math.max(0,blue-red)]);
+  assert.equal(await page.locator('#round-points').innerText(),`RED ${red} · BLUE ${blue}`);
+  await activate('#go','Space');
+  assert.equal(await page.evaluate(()=>__game.state.inning),2);
   assert.deepEqual(errors,[]);
   console.log('Optional help, controls, pause physics/CPU/timers, resume, and menu passed.');
  }finally{await browser.close();}

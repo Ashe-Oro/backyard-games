@@ -1,5 +1,7 @@
 # Cornhole arcade backlog — November 6–7, 2026
 
+> Historical notes for the November prototype. Use the [1.0.8 play and acceptance guide](README.md) for current controls and release checks.
+
 Working candidate: **0.2.12**. Installed cabinet gameplay remains **0.2.11**, with the urgent virtual-hotkey exit repair. The website is separate and unchanged.
 
 ## Implemented locally

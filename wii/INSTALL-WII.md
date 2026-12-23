@@ -24,16 +24,29 @@ This release uses NTSC video (480i/480p); real-Wii playtesting is still pending.
 Hold **B**, swing back, then **release B** after the forward swing passes the bottom. Swing harder
 for more power. Swing left or right to aim and twist your wrist to curl the bag.
 **D-pad up/down** picks KOBE, NORMAL or SLIDER (how high the bag flies).
-**D-pad left/right** slides along the foul line. **A** flips SLICK/STICKY. Press **1** for help or **HOME**
+**D-pad left/right** slides along the foul line. **A** flips SLICK/STICKY. **2** resets the bag.
+Press **1** for help or **HOME**
 to pause. Choose handedness and SET POWER in settings. Hold **1+2** for two
 seconds to show live motion, swing phase and the last throw or reject reason.
 Press **A** on the overlay to open pose calibration. Hold **1+2** again for two seconds to hide it.
+
+In **2 PLAYER**, each player uses their assigned Remote. With one Remote, use
+the D-pad and **A** to select **Play 2 players with one Wiimote** or **Connect
+second Wiimote**. Press **1+2** on the second Remote to connect. During shared
+play it takes over on Blue's next turn. If a Remote drops out, reconnect or
+choose to share the remaining Remote, then release B before gripping again.
+
+In Practice, check that **LAST SHOT** stays visible after a throw and through
+the next aim. A rejected swing keeps the bag and the last accepted percentage.
+In 2 Player, changing WIND during play takes effect next round. Tournament wind
+follows the circuit. Practice allows wind changes between throws.
 
 ## Music and saves
 
 Optional: put your own MP3s in `sd:/apps/backyardcornhole/music/`, then open
 **MUSIC** in the game to refresh/select tracks and adjust playback.
 Career and player settings save to `sd:/apps/backyardcornhole/data/save.dat`.
+Keep `save.bak` in the same folder for automatic recovery.
 Keep the SD card inserted for music and saving; back up that folder before
 replacing or formatting the card.
 

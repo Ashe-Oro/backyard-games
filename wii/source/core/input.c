@@ -4,6 +4,8 @@
 
 /* 0.1.4: one line per control, split at " | " by the HUD. -/+ do nothing in play. */
 const char input_help_text[] = "B HOLD, SWING BACK & FORWARD, LET GO | SWING HARDER FOR MORE POWER | SWING LEFT/RIGHT TO AIM | TWIST TO CURL | D-PAD UP/DOWN KOBE-NORMAL-SLIDER | D-PAD LEFT/RIGHT MOVE | A SURFACE | 2 RESET | 1 HELP | HOME PAUSE";
+/* Leave the entire 4:3 throwing lane clear, even before B is held. */
+const char input_help_compact[] = "HOLD B, SWING BACK | LET GO GOING FORWARD | HARDER = MORE POWER | AIM BY SWINGING L/R | TWIST TO CURL | UP/DOWN HEIGHT | LEFT/RIGHT MOVE | A SURFACE   2 RESET | 1 HELP   HOME PAUSE";
 
 static double bound(double v, double lo, double hi) { return fmax(lo, fmin(hi,v)); }
 static void emit(Input *i, InputAction action, unsigned ch, double value, SwingResult toss) {
@@ -64,13 +66,25 @@ void input_connection(Input *i, unsigned ch, bool connected) {
     input_report_loss(i);
     wait_for_wiimote(i,slot);
 }
+static void rejected(Input *i, bool was_armed) {
+    if (was_armed && i->detector.phase==SWING_READY && !i->calibrating)
+        emit(i,INPUT_SWING_REJECTED,i->channels[i->active_slot],0,
+             (SwingResult){.reject=i->detector.last_reject});
+}
+void input_expire(Input *i, uint64_t now_ms) {
+    bool resolving=i->detector.phase==SWING_RESOLVE;
+    swing_expire(&i->detector,now_ms);
+    rejected(i,resolving);
+}
 void input_report_loss(Input *i) {
     if (i->calibrating && (swing_armed(&i->detector) || i->calibration.count)) {
         i->calibration.count=0;
         action(i,INPUT_CAL_RETRY,i->channels[i->active_slot],0);
     }
     i->debug_holding[i->channels[i->active_slot]]=false;
+    bool armed=swing_armed(&i->detector);
     swing_report_gap(&i->detector);
+    rejected(i,armed);
 }
 void input_start_match(Input *i) {
     i->two_player=i->shared=false;
@@ -328,6 +342,7 @@ void input_feed(Input *i, unsigned ch, const InputSample *p) {
     SwingSample motion=p->motion;
     motion.b=b;
     SwingResult r=swing_feed(&i->detector,&motion,&slot->profile,slot->height);
+    if (r.reject!=SWING_REJECT_NONE && !i->calibrating) emit(i,INPUT_SWING_REJECTED,ch,0,r);
     if (r.thrown) {
         i->stats.last_toss=r;
         i->stats.have_toss=true;

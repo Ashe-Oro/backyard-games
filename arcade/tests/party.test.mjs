@@ -1,7 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import * as THREE from 'three';
-import {createParty} from '../party.mjs';
+import {readFileSync} from 'node:fs';
+// Match the offline import map, including on hosts without an npm install.
+const threeURL=new URL('../cabinet-snapshots/1.0.8/resources-app/dist/site/vendor/three.module.min.js',import.meta.url).href;
+const THREE=await import(threeURL);
+const source=readFileSync(new URL('../party.mjs',import.meta.url),'utf8');
+const {createParty}=await import('data:text/javascript,'+encodeURIComponent(source.replace("'three'",JSON.stringify(threeURL))));
 
 test('beer pong alternates full-length throws, sinks ten cups, celebrates and resets',()=>{
  const p=createParty(new THREE.Scene());

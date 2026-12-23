@@ -183,9 +183,12 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
 import * as THREE from 'three';
 import {AIR_SPIN_RATE,landingCurl,slideVelocity} from './spin.mjs';
 import {createBackyard} from '/yard-games/backyard.js';
-import {throwPower,pullPower,roundWind} from '/cornhole/controls.mjs';
+import {throwPower,pullPower,roundWind,windTier} from '/cornhole/controls.mjs';
 import {createWindStreaks} from '/cornhole/wind-streaks.js';
 import {powerArrowLength,paintPowerArrow} from '/yard-games/power-arrow.js';
+// The builder supplies this optional Web Audio module. A bare snapshot can run silently.
+const effects = await import('./sfx.mjs').then(m => m.createEffects()).catch(() => null);
+for (const event of ['pointerdown','keydown','click']) window.addEventListener(event, () => effects?.unlock(), true);
 
 // ---------- constants (regulation ACL/ACA dimensions, metres) ----------
 const G = 9.8;
@@ -400,6 +403,7 @@ function newBody(team, side = 'slick') {
   return { team, side, spin: 0, tumble: 1, arc: 1, state: 'fly', p: new THREE.Vector3(), v: new THREE.Vector3(), lp: new THREE.Vector3(), lv: new THREE.Vector3(), prev: new THREE.Vector3(), curl: 0, touched: false, dead: false, swish: false, offBoard: false, t: 0, restT: 0 };
 }
 const wind = { x: 0, z: 0, mph: 0, angle: 0 };
+let casualWind = false;
 const arcs = [24, 35, 58], arcNames = ['SLIDER', 'NORMAL', 'KOBE'];
 function launch(b, rx, power, aim, drift, arc = 1, spin = 0) {
   const pwr = clamp(power, 0, 1);
@@ -465,12 +469,13 @@ function step(b, dt) {
   return null;
 }
 // bag-to-bag contact on the deck: equal-mass discs with a soft, lossy bounce (blocks, push-ins, knock-offs)
-function collide(list) {
+function collide(list, sounds) {
   for (let i = 0; i < list.length; i++) {
     const a = list[i];
     if (a.state === 'fly' && !a.offBoard) {
       toLocal(a.p, a.lp);
       for (const b of list) if (onDeck(b) && Math.hypot(a.lp.x-b.lp.x,a.lp.z-b.lp.z) < BAG_R * 1.8 && a.lp.y < b.lp.y + BAG_H * 2 && a.lp.y > b.lp.y && a.v.y < 0) {
+        sounds?.play('hit');
         a.lv.copy(a.v).applyQuaternion(boardQi); a.lv.y = 0;
         a.lv.multiplyScalar(a.arc === 2 ? 0.12 : 0.55); a.lp.y = BAG_H * 3;
         a.state = 'slide'; a.curl = landingCurl(a.english,a.side); a.touched = true; toWorld(a.lp,a.p); break;
@@ -487,6 +492,7 @@ function collide(list) {
       a.lp.x -= nx * ov * wa; a.lp.z -= nz * ov * wa; b.lp.x += nx * ov * (1 - wa); b.lp.z += nz * ov * (1 - wa);
       const vr = (b.lv.x - a.lv.x) * nx + (b.lv.z - a.lv.z) * nz;
       if (vr < 0) {
+        if (vr < -0.2) sounds?.play('hit');
         const jn = -(1 + BAG_E) * vr / 2;
         a.lv.x -= jn * nx; a.lv.z -= jn * nz; b.lv.x += jn * nx; b.lv.z += jn * nz;
       }
@@ -600,7 +606,7 @@ const ui = { s: [$('s0'), $('s1')], p: [$('p0'), $('p1')], t: [$('t0'), $('t1')]
 const M = {
   paused:false,
   vs: 'cpu', exact: false, scores: [0, 0], inning: 1, first: 0, k: 0, phase: 'menu', aim: 0, ctrl: 'drag',
-  position: [0, 0], heights: [1,1], practice:false, practiceStats:{throws:0,in:0,on:0}, sweetShift:0, spin: 0, arc: 1, side: ['slick', 'slick'], active: null, before: null, cpu: null, history: [], winner: -1, lastPower: null, power:0,
+  position: [0, 0], heights: [1,1], practice:false, bankedIn:0, practiceStats:{throws:0,in:0,on:0}, sweetShift:0, spin: 0, arc: 1, side: ['slick', 'slick'], active: null, before: null, cpu: null, history: [], winner: -1, lastPower: null, power:0,
 };
 const gameTimers = new Set();
 function gameAfter(fn,ms){const timer={fn,left:ms};gameTimers.add(timer);return timer;}
@@ -623,7 +629,8 @@ const isHuman = (t) => t === 0 || M.vs === '2p';
 const teamName = (t) => (M.vs === 'cpu' ? (t === 0 ? 'YOU' : M.career ? roster[Math.min(career.fight,roster.length-1)].name : 'CPU') : TEAM[t]);
 const settled = () => bags.every((b) => ['board', 'grass', 'in', 'removed'].includes(b.state) && !(b.state === 'grass' && b.dead));
 function lie() { // score as the bags lie right now (only final after all 8)
-  const pts = [0, 0], inC = [0, 0], onC = [0, 0];
+  const bank = M.practice ? M.bankedIn : 0;
+  const pts = [3 * bank, 0], inC = [bank, 0], onC = [0, 0];
   for (const b of bags) {
     if (b.state === 'in') { pts[b.team] += 3; inC[b.team]++; }
     else if (b.state === 'board' && !b.dead) { pts[b.team] += 1; onC[b.team]++; }
@@ -676,7 +683,7 @@ function renderHud() {
   $('wind').hidden = wind.mph <= 0;
   $('wind-speed').textContent = `${wind.mph} MPH`;
   $('wind-arrow').style.transform = `rotate(${wind.angle}rad)`;
-  $('wind').setAttribute('aria-label', `Wind blowing ${['away','away and right','right','toward you and right','toward you','toward you and left','left','away and left'][Math.round(wind.angle/(Math.PI/4))%8]} at ${wind.mph} miles per hour`);
+  $('wind').setAttribute('aria-label', `Wind blowing ${['away','away and right','right','toward you and right','toward you','toward you and left','left','away and left'][(Math.round(wind.angle/(Math.PI/4))%8+8)%8]} at ${wind.mph} miles per hour`);
   document.querySelectorAll('[data-height]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.height===M.arc)));
   ui.t[1].hidden=M.practice;
   if(M.practice){const n=M.practiceStats;ui.inn.textContent='SOLO PRACTICE';ui.goal.textContent=`${n.in} IN · ${n.on} ON BOARD\n${n.throws ? Math.round((n.in+n.on)/n.throws*100):0}% HIT · ${n.throws} THROWS`;}
@@ -696,10 +703,20 @@ function showShotArrow(b,actualPower){
 }
 const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 
-function clearBags() { for (const b of bags) scene.remove(b.mesh); bags.length = 0; }
+function clearBags() { for (const b of bags) scene.remove(b.mesh); bags.length = 0; M.bankedIn = 0; M.active = M.before = null; }
+function collectPracticeBags() {
+  // Hidden bags can no longer collide. Keep made points until Clear Board.
+  for (let i = bags.length - 1; i >= 0; i--) {
+    const b = bags[i];
+    if (b.state !== 'removed' && b.state !== 'in') continue;
+    if (b.state === 'in') M.bankedIn++;
+    scene.remove(b.mesh);
+    bags.splice(i, 1);
+  }
+}
 // Career saves only completed fights; an interrupted match restarts the current opponent.
 const roster = [
- ['Slidin’ Steve','The Patio Pusher','Beanbag Bend','2–7','Your bags are in my driveway!','slider','#45bca4',0],
+ ['Slidin’ Steve','The Patio Regular','Beanbag Bend','2–7','Your bags are in my driveway!','slider','#45bca4',0],
  ['Big Bag Barb','Queen of the Cookout','Biscuit Bay','5–3','Hope you brought a bigger picnic!','blocker','#ed83bb',0],
  ['Kobe Kowalski','The Sky Slinger','Popcorn Plains','9–4','Forecast: bags from above!','lobber','#f6b642',1],
  ['Sticky Vicky','The Suede Sorceress','Velcro Valley','12–3','This victory is going to stick!','sniper','#a57cf0',1],
@@ -709,6 +726,16 @@ const roster = [
  ['Reign Supreme','The Bag Baroness','Crown Corners','35–0','The throne has no room for two!','champion','#ffe45e',3]
 ].map((r,i)=>({name:r[0],nick:r[1],home:r[2],record:r[3],taunt:r[4],style:r[5],color:r[6],circuit:r[7],level:i}));
 const circuits=['Backyard Circuit','County Fair','Tailgate Pro','King’s Court'];
+const lessons = [
+ 'Repeat a steady Normal roll to land on the board.',
+ 'Move left or right to open a lane past a blocker.',
+ 'Use Kobe to lob over a crowded board.',
+ 'Choose Sticky to stop short or Slick to slide.',
+ 'When Ted misses, bank a safe board point.',
+ 'Back-left hooks right on the board. Back-right hooks left.',
+ 'Knock exposed bags off with a low Slider.',
+ 'Aim into the wind. Protect a lead with board points.'
+];
 const SAVE_KEY='backyard-cornhole-career-v1';
 let career={fight:0,wins:0}, saveNote='';
 try { const c=JSON.parse(localStorage.getItem(SAVE_KEY)); if(c && Number.isInteger(c.fight) && c.fight>=0 && c.fight<=roster.length && Number.isInteger(c.wins) && c.wins>=c.fight) career={fight:c.fight,wins:c.wins}; } catch { saveNote='Progress won’t save on this device.'; }
@@ -734,17 +761,22 @@ function careerMap(){
 }
 function careerIntro(){
  const o=roster[career.fight]; M.phase='intro'; ui.title.classList.add('gone');
- ui.panel.innerHTML=`<div class="pt">${circuits[o.circuit]} · MATCH ${career.fight+1}/8</div><div class="pd">NEXT UP: ${o.name}</div>${portrait(o)}<div class="pd">“${o.nick}”<br>${o.taunt}<br>${o.style.toUpperCase()} · ${o.circuit===0?'CALM AIR':o.circuit===1?'LIGHT WIND':'STRONG WIND'}</div><button class="go" id="fight">LET’S TOSS</button><button class="hb" id="back">CIRCUIT MAP</button>`;
+ ui.panel.innerHTML=`<div class="pt">${circuits[o.circuit]} · MATCH ${career.fight+1}/8</div><div class="pd">NEXT UP: ${o.name}</div>${portrait(o)}<div class="pd">“${o.nick}”<br>${o.taunt}<br>${o.level===0?'NORMAL · SLICK':o.style.toUpperCase()} · ${windTier(o.circuit).join('–')} MPH WIND<br>${lessons[o.level]}</div><button class="go" id="fight">LET’S TOSS</button><button class="hb" id="back">CIRCUIT MAP</button>`;
  ui.panel.hidden=false; $('fight').onclick=()=>startMatch({career:true,vs:'cpu',exact:false}); $('back').onclick=careerMap; renderHud();
 }
 function champion(){
  M.phase='champion'; ui.panel.hidden=false; ui.title.classList.add('gone');
  ui.panel.innerHTML='<div class="pt">ALL FOUR CIRCUITS CONQUERED</div><div class="big">CORNHOLE KING!</div>'+portrait(roster[7])+'<div class="pd">All eight rivals defeated.</div><button class="go" id="back">CIRCUIT MAP</button><button class="hb" id="restart">NEW CAREER</button>';
- $('back').onclick=careerMap; $('restart').onclick=()=>{career={fight:0,wins:0};saveCareer();careerMap();}; burst(HOLE_WORLD); renderHud();
+ $('back').onclick=careerMap; $('restart').onclick=()=>{
+  ui.panel.innerHTML='<div class="pt">START A NEW CAREER?</div><div class="pd">This clears your wins and trophy.</div><button class="go" id="back">KEEP TROPHY</button><button class="hb" id="confirm-reset">CLEAR AND START</button>';
+  $('back').onclick=champion;
+  $('confirm-reset').onclick=()=>{career={fight:0,wins:0};saveCareer();careerMap();};
+  $('back').focus();
+ }; burst(HOLE_WORLD); renderHud();
 }
 function careerResult(win){
  const o=roster[career.fight]; if(win===0){career.fight++;career.wins++;saveCareer();}
- ui.panel.innerHTML=`<div class="pt">${win===0?'CIRCUIT VICTORY':'RIVAL WINS'}</div>${portrait(o)}<div class="pd">${win===0?'You beat':'You lost to'} ${o.name}<br>${M.scores[0]} – ${M.scores[1]}<br>${win===0?'Next rival unlocked!':'Try again.'}<br>${saveNote}</div><button class="go" id="next-fight">${win===0?(career.fight===8?'CLAIM THE CROWN':'NEXT UP'):'TRY AGAIN'}</button><button class="hb" id="back">CIRCUIT MAP</button>`;
+ ui.panel.innerHTML=`<div class="pt">${win===0?'CIRCUIT VICTORY':'RIVAL WINS'}</div>${portrait(o)}<div class="pd">${win===0?'You beat':'You lost to'} ${o.name}<br>${M.scores[0]} – ${M.scores[1]}<br>${win===0?(career.fight===roster.length?'All eight rivals defeated!':'Next rival unlocked!'):(M.lastMiss || lessons[o.level])}<br>${saveNote}</div><button class="go" id="next-fight">${win===0?(career.fight===8?'CLAIM THE CROWN':'NEXT UP'):'TRY AGAIN'}</button><button class="hb" id="back">CIRCUIT MAP</button>`;
  $('next-fight').onclick=()=>career.fight===8?champion():careerIntro(); $('back').onclick=careerMap;
 }
 // Calibrated against independent throws with the live 240 Hz physics.
@@ -815,7 +847,7 @@ function startMatch(opts = {}) {
   cancelPull();
   gameTimers.clear();M.paused=false;
   if (opts.vs) M.vs = opts.vs; if (opts.exact != null) M.exact = opts.exact;
-  M.career = opts.career === true;
+  M.career = opts.career === true; M.lastMiss = '';
   M.practice=opts.practice===true;M.practiceStats={throws:0,in:0,on:0};M.heights=[1,1];
   M.sweetShift=0;
   const color=M.career?roster[career.fight].color:'#2f5fe8';
@@ -830,13 +862,18 @@ function startMatch(opts = {}) {
   beginInning(900);
 }
 function beginInning(delay = 300) {
-  Object.assign(wind,roundWind({practice:M.practice,circuit:M.career?roster[career.fight].circuit:null,previousX:M.inning>1?wind.x:0}));
+  Object.assign(wind,roundWind({practice:!M.career && !casualWind,circuit:M.career?roster[career.fight].circuit:null,previousX:M.inning>1?wind.x:0}));
   clearBags(); M.k = 0; M.phase = 'wait'; renderHud();
   gameAfter(nextTurn, delay);
+}
+function applyPracticeWind() {
+  if (M.practice && !M.career && !M.active && !!wind.mph !== casualWind)
+    Object.assign(wind,roundWind({practice:!casualWind}));
 }
 function nextTurn() {
   if(['menu','intro','champion'].includes(M.phase))return;
   if (!M.practice && M.k >= 8) { M.phase = 'settle'; renderHud(); return; }
+  applyPracticeWind();
   const t = thrower(); M.aim = 0; M.arc=M.heights[t]; setMeter(0);
   held.material = TEAM_MATS[t][M.side[t] === 'slick' ? 'sticky' : 'slick'];
   if (isHuman(t)) M.phase = 'aim';
@@ -862,8 +899,10 @@ function throwBag(power, drift = 0, team = thrower()) {
   b.mesh.quaternion.copy(held.quaternion);
   b.releaseQ = held.quaternion.clone();
   if (!isHuman(team)) b.spin += drift * 2; b.tumble = 0.6 + Math.random();
+  M.beforePoints = lie().pts;
   M.before = bags.map((o) => ({ o, s: o.state }));
   bags.push(b); M.active = b; M.phase = 'flying'; M.lastPower = power; setMeter(power);
+  effects?.play('throw');
   if(isHuman(team))showShotArrow(b,actualPower);
   renderHud();
   return true;
@@ -877,9 +916,27 @@ function afterThrow() {
   else if (b.state === 'board') { say(holeDist(b.lp) < HOLE_R + BAG_R * 0.6 ? 'HANGER!' : 'ON THE BOARD', '1 POINT'); burst(b.p, true); }
   else if (b.dead) say('GROUNDER', 'GRASS FIRST · NO SCORE', 1300);
   else say(b.offBoard ? 'OFF THE BOARD' : 'MISS', '0', 1100);
-  if (knockedIn.length) { gameAfter(() => say('KNOCKED IN!', knockedIn.map(({ o }) => TEAM[o.team]).join(' + ') + ' BAG +3'), 900); burst(HOLE_WORLD.clone().setY(HOLE_WORLD.y + 0.1)); }
-  else if (knockedOff.length) gameAfter(() => say('KNOCKED OFF!', knockedOff.map(({ o }) => TEAM[o.team]).join(' + ') + ' BAG'), 900);
-  if(M.practice){const n=M.practiceStats;n.throws++;n.in+=b.state==='in'?1:0;n.on+=b.state==='board'?1:0;}
+  M.before = null;
+  if (knockedIn.length || knockedOff.length) {
+    const title = knockedIn.length ? (knockedOff.length ? 'KNOCKED IN + OFF!' : 'KNOCKED IN!') : 'KNOCKED OFF!';
+    const changes = lie().pts.map((points, team) => {
+      const delta = points - M.beforePoints[team];
+      return TEAM[team] + ' ' + (delta > 0 ? '+' : '') + delta;
+    });
+    const text = M.practice ? changes[0] : 'ROUND · ' + changes.join(' · ');
+    gameAfter(() => say(title, text), 900);
+    if (knockedIn.length) burst(HOLE_WORLD.clone().setY(HOLE_WORLD.y + 0.1));
+  }
+  if (M.career && b.team === 0 && !['board','in'].includes(b.state)) {
+    M.lastMiss = b.offBoard ? 'Slid off? Try Sticky for a shorter slide.'
+      : b.p.z > BOARD_Z ? 'Short last time? Roll a little faster.'
+      : b.p.z < BOARD_Z - L ? 'Too long? Ease up on the roll.' : 'Wide? Aim a little into the wind.';
+  }
+  if (M.practice) {
+    const n = M.practiceStats;
+    n.throws++; n.in += b.state === 'in' ? 1 : 0; n.on += b.state === 'board' ? 1 : 0;
+    collectPracticeBags();
+  }
   M.k++; M.phase = 'wait'; renderHud();
   gameAfter(nextTurn, knockedIn.length || knockedOff.length ? 1500 : 750);
 }
@@ -894,6 +951,7 @@ function scoreInning() {
     M.first = scorer;                 // last scoring team throws first; a wash keeps the same order
   }
   const win = scorer >= 0 && (M.exact ? M.scores[scorer] === 21 : M.scores[scorer] >= 21) ? scorer : -1;
+  if (net && !bust) effects?.play('score');
   M.history.push({ inning: M.inning, pts, inC, onC, net, scorer, bust, scores: [...M.scores] });
   M.phase = win >= 0 ? 'over' : 'summary'; M.winner = win;
   renderHud();
@@ -1035,8 +1093,13 @@ function frame() {
   acc += dt;
   while (acc >= 1 / 240) {
     acc -= 1 / 240;
-    for (const b of bags) if (b.state !== 'in' && b.state !== 'removed' && !(b.state === 'grass' && !b.dead) && b.state !== 'board') step(b, 1 / 240);
-    collide(bags);
+    for (const b of bags) if (b.state !== 'in' && b.state !== 'removed' && !(b.state === 'grass' && !b.dead) && b.state !== 'board') {
+      const contact = step(b, 1 / 240);
+      if (contact === 'land') effects?.play('board');
+      if (contact === 'ground') effects?.play('grass');
+      if (contact === 'hole') effects?.play('hole');
+    }
+    collide(bags, effects);
   }
   if (M.phase === 'flying' && M.active && settled()) afterThrow();
   if (M.phase === 'settle' && settled()) scoreInning();
@@ -1114,6 +1177,7 @@ window.__game = {
 };
 
 window.__arcadeHost={
+ effects,
  get state(){return {...window.__game.state,career:M.career,rival:M.career?roster[career.fight]?.name:'BLUE'};},
  round(){return lie();},
  get celebration(){return dogParty.state;},
@@ -1126,7 +1190,7 @@ window.__arcadeHost={
  start(mode){dogParty.reset();startMatch({practice:mode==='practice',vs:'2p',first:0});},
  pause(value){M.paused=value;cancelPull();},
  hideArrow(){cancelPull();},
- wind(enabled){if(!enabled)Object.assign(wind,{mph:0,angle:0,x:0,z:0});else if(!wind.mph)Object.assign(wind,roundWind({practice:false,previousX:wind.x}));renderHud();},
+ wind(enabled){casualWind=enabled;applyPracticeWind();renderHud();},
  position(dx){if(!humanTurn())return;M.position[thrower()]=clamp(M.position[thrower()]+dx,-.45,.45);positionHeldBag(0);},
  surface(){flipSide();},
  height(){if(!humanTurn())return;M.arc=(M.arc+1)%3;M.heights[thrower()]=M.arc;renderHud();},

@@ -20,6 +20,8 @@
 #endif
 
 #define GAME_MENU_MAX 16
+#define GAME_HELP_X 22
+#define GAME_STATUS_Y 453
 
 typedef enum { PH_MENU, PH_INTRO, PH_CHAMPION, PH_WAIT, PH_AIM, PH_CPU, PH_FLYING, PH_SETTLE, PH_SUMMARY, PH_OVER } Phase;
 typedef enum {
@@ -78,10 +80,11 @@ typedef struct {
 
     /* career (localStorage backyard-cornhole-career-v1 semantics) */
     int fight, wins;
+    const char *last_miss_tip;
 
     /* HUD */
     char msg_big[24], msg_small[48];
-    bool msg_on;
+    bool msg_on, swing_tip;
     bool last_shot;
     double last_shot_power;       /* controller power of the most recent launch */
     /* The combined arrow previews launch yaw and controller power in the forward swing,
@@ -133,6 +136,9 @@ Lie game_lie(const Game *g);
 bool game_menu_screen(const Game *g);     /* a panel/menu is open */
 const char *game_connect_option_label(const Game *g, unsigned option);
 int game_last_shot_percent(const Game *g);
+const char *game_rival_tip(int level);
+void game_rival_conditions(const Rival *rival, char *out, size_t capacity);
+const char *game_career_note(const Game *g);
 
 /* test/automation hooks */
 void game_start(Game *g, bool practice, bool vs_cpu, bool career);

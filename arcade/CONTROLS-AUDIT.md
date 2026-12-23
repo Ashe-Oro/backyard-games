@@ -1,5 +1,7 @@
 # Cabinet controls audit — November 6–7
 
+> Historical notes for the November prototype. Use the [1.0.8 play and acceptance guide](README.md) for current controls and release checks.
+
 The tested cabinet exposes its trackball as HID 1241:1122. Cornhole reads relative evdev counts without grabbing the device or using accelerated desktop cursor coordinates. Golden Tee '98 uses the same physical trackball through RetroArch mouse index 1 and the MAME 2003-Plus action pair. Pad 0 uses the eight-button layout below; other pads retain their previous defaults. Wiring of the two blue trackball buttons still needs physical confirmation.
 
 Golden Tee's [official controls guide](https://livewire.itsgames.com/gt/how-to-play) describes a deliberate backswing and forward roll; its shot meter reports stroke direction and speed. Cornhole keeps its own mechanics: optional back sets spin, forward angle sets aim, accumulated forward counts after sensitivity set power, and buttons choose Slider/Normal/Kobe and Slick/Sticky. Bag rotation affects landing only.

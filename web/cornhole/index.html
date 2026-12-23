@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cornhole · Backyard Games</title>
 <meta name="description" content="Play Cornhole solo, in a CPU tournament or with a friend.">
 <meta name="theme-color" content="#a7efb1">
@@ -24,10 +24,14 @@
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{width:100%;height:100%;overflow:hidden;background:#ffcf99;touch-action:none;user-select:none;-webkit-user-select:none}
+html,body{width:100%;height:100%;overflow:hidden;background:#ffcf99;user-select:none;-webkit-user-select:none}
 body{font-family:'Press Start 2P',ui-monospace,Menlo,monospace;color:#fff}
 #game{position:fixed;inset:0;cursor:grab}
 #game.drag{cursor:grabbing}
+#game>canvas{touch-action:pinch-zoom}
+#game #panel,#game #bag-menu,#game #pause-dialog,#game #help-dialog{touch-action:pan-y pinch-zoom}
+#round-points{margin-top:.65em;line-height:1.4;color:#fff1cf}
+#effects-volume{width:100%;min-height:44px;accent-color:#ffe16b}
 #game.spin{cursor:crosshair}
 canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges}
 .ol{text-shadow:.13em 0 #172c32,-.13em 0 #172c32,0 .13em #172c32,0 -.13em #172c32,.13em .13em #172c32,-.13em .13em #172c32,.13em -.13em #172c32,-.13em -.13em #172c32}
@@ -67,13 +71,12 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
 .game-dialog button{min-height:48px;font:inherit;font-size:11px;border:3px solid #172c32;background:#ffe16b;color:#282035;padding:12px;cursor:pointer}
 .game-dialog button.secondary{background:#2d5a51;color:#fff1cf;border-color:#769184}
 .game-dialog button:focus-visible,#pause-button:focus-visible{outline:3px solid #fff;outline-offset:3px}
-.help-swipe{font:32px/1 monospace;color:#baff99;margin:12px auto}
-@media(max-height:450px){.game-dialog{padding:16px}.game-dialog h2{font-size:16px;margin-bottom:8px}.game-dialog p{margin:8px 0}.game-dialog .dialog-actions{margin-top:12px;gap:8px}.help-swipe{display:none}}
+@media(max-height:450px){.game-dialog{padding:16px}.game-dialog h2{font-size:16px;margin-bottom:8px}.game-dialog p{margin:8px 0}.game-dialog .dialog-actions{margin-top:12px;gap:8px}}
 #reset-bags{position:absolute;right:1.6vmin;bottom:1.8vmin;min-height:44px;padding:10px 12px;font-size:clamp(8px,1.4vmin,11px)}
 #reset-bags:disabled{opacity:.45;cursor:default}
 #swipe-feedback{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity .4s ease-out;overflow:visible}
 #swipe-feedback.shown{opacity:1;transition:none}
-@media(prefers-reduced-motion:reduce){#swipe-feedback{transition:none}}
+@media(prefers-reduced-motion:reduce){#swipe-feedback,#msg,#title,#turn{transition:none}}
 #panel{position:absolute;left:50%;top:54%;transform:translate(-50%,-50%);background:#173f3d;border:.4em solid #172c32;box-shadow:0 0 0 .3em #ffe16b,.6em .6em 0 .3em rgba(43,26,46,.45);padding:1.4em 1.8em;text-align:center;font-size:clamp(10px,1.9vmin,14px);min-width:20em;max-width:94vw}
 #panel[hidden]{display:none}
 #panel .pt{font-size:1.1em;color:#a7efb1}
@@ -120,7 +123,6 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
 #bag-picks{display:none;white-space:nowrap;font-size:7px}
 .collapsed #bag-picks{display:block}
 @media(pointer:coarse),(max-width:600px){#bag-handle{min-width:44px;min-height:44px}#bag-drawer #bag-menu{max-height:60vh}}
-@media(max-width:600px){#bag-drawer:not(.collapsed) #bag-handle{bottom:56px}}
 @media(max-height:450px){#bag-drawer #bag-menu{max-height:65vh}}
 @media(prefers-reduced-motion:reduce){#bag-drawer{transition:none}#bag-drawer.collapsed #bag-menu{transition:none}}
 
@@ -149,19 +151,109 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
 <link rel="stylesheet" href="/yard-games/ui.css">
+<style>
+/* Cornhole HUD: every changing value sits on a solid panel, at the edges, clear of the throw. */
+#game #sb{top:12px;padding:0 12px}
+#game #sb .team{justify-self:start;margin-top:56px;padding:6px 9px 8px;background:var(--panel);border:3px solid var(--ink);box-shadow:var(--pixel-shadow);text-shadow:none}
+#game #sb .team.blue{justify-self:end}
+#game #sb .team.now{border-color:var(--gold)}
+#game #sb .tn{font-size:10px;line-height:1.4;letter-spacing:0;white-space:nowrap}
+#game .tally{display:flex;align-items:center;gap:10px;margin-top:5px}
+#game .blue .tally{flex-direction:row-reverse}
+#game #sb .ts{font-size:28px;line-height:1;margin:0}
+#game .pips{gap:4px;margin:0}
+#game .pips i{width:14px;height:14px;border-width:2px;box-shadow:none}
+#game .pips i.used{background:transparent!important;border-color:var(--edge);opacity:.6}
+#game #sb .mid{grid-column:auto;top:0;left:50%;right:auto;transform:translateX(-50%);min-height:44px;padding:7px 12px;background:var(--panel);border:3px solid var(--ink);box-shadow:var(--pixel-shadow);text-align:center;text-shadow:none;white-space:nowrap}
+#game .mid-head{display:flex;justify-content:center;gap:14px;font-size:9px;line-height:1.5}
+#game #sb #inn,#game #goal{font-size:inherit;margin:0;line-height:inherit}
+#game #round-points{margin-top:5px;font-size:12px;line-height:1.4}
+#game #hud.practice .team{visibility:hidden}
+#game #hud.practice .mid-head{flex-direction:column;gap:5px}
+#game #hud.practice #goal{font-size:10px;line-height:1.7}
+#game #turn{left:50%;right:auto;transform:translateX(-50%);padding:7px 12px;font-size:12px;line-height:1.4;white-space:nowrap;background:var(--panel);border:3px solid currentColor;text-shadow:none}
+/* Result words: outcome sets the colour, the word and the second line say the same thing. */
+#game #msg{padding:0 8px;font-size:clamp(18px,4.6vmin,34px);line-height:1.35;text-shadow:3px 0 var(--ink),-3px 0 var(--ink),0 3px var(--ink),0 -3px var(--ink),3px 3px var(--ink),-3px 3px var(--ink),3px -3px var(--ink),-3px -3px var(--ink)}
+#game #msg[data-tone=hole]{color:var(--gold)}
+#game #msg[data-tone=board]{color:var(--mint)}
+#game #msg small{width:fit-content;max-width:100%;margin:10px auto 0;padding:6px 10px;font-size:clamp(9px,1.6vmin,12px);line-height:1.5;color:var(--cream);background:var(--panel);border:3px solid var(--ink);text-shadow:none}
+/* First-throw coaching, shown where result words appear once the throw is over. */
+#coach{position:absolute;left:50%;top:31%;transform:translateX(-50%);width:max-content;max-width:min(320px,calc(100vw - 156px));padding:9px 12px;background:var(--panel);border:3px solid var(--gold);font-size:10px;line-height:1.6;text-align:center;color:var(--gold)}
+#coach small{display:block;margin-top:3px;font-size:9px;color:var(--cream)}
+#coach-arrow{position:absolute;width:20px;height:20px;margin-left:-10px;animation:coach-nudge .9s steps(3) infinite alternate}
+@keyframes coach-nudge{to{transform:translateY(5px)}}
+/* Round scorecard and tournament ladder */
+#game .card-table{width:100%;margin:16px 0;border-collapse:collapse;font-size:11px;line-height:1.4}
+.card-table :is(th,td){padding:9px 4px;font-weight:400;text-align:center;border:2px solid var(--ink)}
+.card-table thead th{font-size:9px;color:var(--mint);background:var(--ink)}
+.card-table tbody th{text-align:left;padding-left:8px}
+.card-table tbody tr{background:var(--panel-secondary)}
+.card-table .total{color:var(--gold);font-size:15px}
+#game #panel .ladder{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;margin:16px 0 12px;font-size:9px;line-height:1.9}
+.ladder h3{font:inherit;color:var(--mint);border-bottom:2px solid var(--edge);margin-bottom:4px}
+.ladder .locked{color:var(--muted)}
+.ladder .current{padding-left:3px;background:var(--gold);color:var(--ink)!important}
+#game #panel .pd{font-size:10px}
+#game #panel .b{color:var(--blue)}
+.help-diagram{display:block;width:84px;height:78px;margin:0 auto}
+.help-points{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
+.help-points span{padding:8px 4px;background:var(--ink);font-size:9px;line-height:1.7}
+.help-points b{display:block;font-weight:400;font-size:16px;color:var(--gold)}
+.help-keys{display:none}
+@media(hover:hover) and (pointer:fine){#game .help-keys{display:block}}
+@media(max-width:600px){
+ #game #sb .mid{left:auto;right:12px;transform:none;padding:7px 9px}
+ #game .mid-head{font-size:8px;gap:10px}
+ #game #round-points{font-size:10px}
+ #game #sb .tn{font-size:8px}
+ #game #sb .ts{font-size:24px}
+ #game .tally{gap:7px}
+ #game .pips{gap:3px}
+ #game .pips i{width:12px;height:12px}
+ #game #msg small{max-width:calc(100vw - 156px)}
+ #game #turn{top:max(19%,134px);font-size:10px}
+}
+@media(max-width:360px){
+ #game #round-points{font-size:8px}
+ #game #panel{padding:18px 14px}
+ #game #panel .ladder{grid-template-columns:1fr;gap:6px}
+ #game .card-table{font-size:9px}
+ .card-table thead th{font-size:8px}
+ .card-table :is(th,td){padding:9px 1px}
+ .card-table tbody th{padding-left:5px}
+}
+@media(max-height:640px){#game .help-diagram{display:none}#game #help-dialog p{font-size:14px;line-height:1.5}}
+@media(max-height:480px){
+ #game #turn{top:74px}
+ #coach{top:112px}
+ #game #help-dialog{width:min(620px,94vw)}
+ #game .help-points{margin:8px 0}
+ #game .help-points span{padding:5px}
+ #game .help-keys{display:none}
+ #game .card-table{margin:10px 0}
+ .card-table :is(th,td){padding:5px 4px}
+}
+@media(prefers-reduced-motion:reduce){#coach-arrow{animation:none}}
+#boot{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;padding:24px;background:#173f3d;color:#fff1cf;text-align:center;font-size:12px;line-height:1.8}
+#boot b{font-weight:400;font-size:24px;line-height:1.5}
+#boot b span{color:#ffe16b}
+#boot button{min-height:48px;padding:12px 18px;font:inherit;font-size:11px;color:#172c32;background:#ffe16b;border:3px solid #172c32;cursor:pointer}
+</style>
 </head>
 <body>
 <div id="game">
   <div id="hud">
     <button class="hb" id="pause-button" aria-label="Pause / menu">Ⅱ PAUSE</button>
     <div id="sb" class="ol">
-      <div class="team red" id="t0"><div class="tn"><span id="n0">YOU</span></div><div class="ts" id="s0">0</div><div class="pips" id="p0"></div></div>
-      <div class="mid"><div id="inn">ROUND 1</div><div id="goal">TO 21</div></div>
-      <div class="team blue" id="t1"><div class="tn"><span id="n1">CPU</span></div><div class="ts" id="s1">0</div><div class="pips" id="p1"></div></div>
+      <div class="team red" id="t0"><div class="tn"><span id="n0">YOU</span></div><div class="tally"><div class="ts" id="s0">0</div><div class="pips" id="p0"></div></div></div>
+      <div class="mid"><div class="mid-head"><div id="inn">ROUND 1</div><div id="goal">TO 21</div></div><div id="round-points" aria-live="polite"></div></div>
+      <div class="team blue" id="t1"><div class="tn"><span id="n1">CPU</span></div><div class="tally"><div class="ts" id="s1">0</div><div class="pips" id="p1"></div></div></div>
     </div>
     <div id="title" class="ol"><h1>BACKYARD<br>CORNHOLE</h1><p>pull back · release · toss</p></div>
     <div id="turn" class="ol"></div>
-    <div id="msg" class="ol"></div>
+    <div id="msg" class="ol" role="status"></div>
+    <div id="coach" role="status" hidden></div>
+    <svg id="coach-arrow" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true" hidden><path fill="#172c32" d="M3 0h4v4h3v2H9v1H8v1H7v1H6v1H4V9H3V8H2V7H1V6H0V4h3z"/><path fill="#ffe16b" d="M4 1h2v4h2v1H7v1H6v1H4V7H3V6H2V5h2z"/></svg>
 
     <svg id="swipe-feedback" aria-hidden="true">
       <defs><marker id="swipe-tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path id="swipe-tip-fill" data-power-tip d="M 1 1 L 9 5 L 1 9 L 3 5 Z" fill="#ffe16b" stroke="#172c32" stroke-width="1"/></marker></defs>
@@ -180,15 +272,28 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
     <button id="bag-handle" aria-controls="bag-menu" aria-expanded="true" aria-label="Collapse bag options"><span id="bag-chevron" aria-hidden="true">◀</span><span id="bag-picks"></span></button>
     </div>
   </div>
-  <dialog class="game-dialog" id="pause-dialog" aria-labelledby="pause-heading"><h2 id="pause-heading">Paused</h2><div class="dialog-actions"><button id="resume-game" autofocus>Resume</button><button class="secondary" id="pause-help">How to play</button><button class="secondary" id="pause-menu">Main menu</button></div></dialog>
-  <dialog class="game-dialog" id="help-dialog" aria-labelledby="help-heading"><h2 id="help-heading">Pull. Release. Toss.</h2><div class="help-swipe" aria-hidden="true">↓</div><p>Drag the bag sideways to line up.<br>Pull down for power; diagonally to aim the opposite way.<br>Release to throw. Return to start to cancel.</p><p>PUSH / NORMAL / KOBE sets throw height.</p><div class="dialog-actions"><button id="help-done" autofocus>Let’s play</button></div></dialog>
+  <dialog class="game-dialog" id="pause-dialog" aria-labelledby="pause-heading"><h2 id="pause-heading">Paused</h2><label>Sound effects<input id="effects-volume" type="range" min="0" max="100" step="10"></label><div class="dialog-actions"><button id="resume-game" autofocus>Resume</button><button class="secondary" id="pause-help">How to play</button><button class="secondary" id="pause-menu">Main menu</button></div></dialog>
+  <dialog class="game-dialog" id="help-dialog" aria-labelledby="help-heading"><h2 id="help-heading">Pull. Release. Toss.</h2><svg class="help-diagram" viewBox="0 0 28 26" shape-rendering="crispEdges" aria-hidden="true"><g class="help-bag"><path fill="#8c1f2a" d="M9 0h10v9H9z"/><path fill="#e8423c" d="M10 1h8v7h-8z"/><path fill="#fff4dc" d="M11 2h1v1h-1zM13 2h1v1h-1zM15 2h1v1h-1zM11 6h1v1h-1zM13 6h1v1h-1zM15 6h1v1h-1z"/></g><path fill="#fff4dc" d="M13 10h2v1h-2zM13 12h2v1h-2zM13 14h2v1h-2z"/><g class="help-arrow" transform="translate(9 16)"><path fill="#172c32" d="M3 0h4v4h3v2H9v1H8v1H7v1H6v1H4V9H3V8H2V7H1V6H0V4h3z"/><path fill="#ffe16b" d="M4 1h2v4h2v1H7v1H6v1H4V7H3V6H2V5h2z"/></g></svg><p>Pull the bag down for power, then release.<br>Pull diagonally to aim the opposite way.<br>Slide it sideways to line up. Return it to the start to cancel.<br>PUSH / NORMAL / KOBE sets throw height.</p><div class="help-points"><span><b>1</b>ON THE BOARD</span><span><b>3</b>IN THE HOLE</span></div><p>Each round, only the difference counts. First to 21 wins.</p><p class="help-keys">Keys: H throw height · F bag surface · Esc pause</p><div class="dialog-actions"><button id="help-done" autofocus>Let’s play</button></div></dialog>
   <div id="panel" class="ol" hidden></div>
+  <div id="boot"><b>BACKYARD<br><span>CORNHOLE</span></b><div id="boot-status" role="status">Setting up the yard…</div><button id="boot-retry" hidden>TRY AGAIN</button></div>
   <div id="err">WebGL unavailable.<br>Try Chrome or Safari.</div>
 </div>
+<script>
+// Runs before the game module, so a blocked or missing download still gets an answer.
+addEventListener('error',e=>{
+ const boot=document.getElementById('boot');
+ if(boot.hidden||!(e instanceof ErrorEvent||e.target.tagName==='SCRIPT'))return;
+ document.getElementById('boot-status').textContent='The game couldn’t load. Check your connection.';
+ document.getElementById('boot-retry').hidden=false;
+},true);
+document.getElementById('boot-retry').onclick=()=>location.reload();
+</script>
 <script type="module">
 import * as THREE from 'three';
+import {createEffects} from '/cornhole/sfx.mjs';
 import {createBackyard} from '/yard-games/backyard.js';
-import {throwPower,pullPower,powerFromPull,roundWind} from '/cornhole/controls.mjs';
+import {throwPower,pullPower,powerFromPull,roundWind,windTier,CANCEL_PX} from '/cornhole/controls.mjs';
+import {createCoach} from '/cornhole/coach.mjs';
 import {createWindStreaks} from '/cornhole/wind-streaks.js';
 import {powerArrowLength,paintPowerArrow} from '/yard-games/power-arrow.js';
 
@@ -284,6 +389,7 @@ scene.add(sun, sun.target);
 // Shared voxel scenery stays outside the board and bag collision system.
 createBackyard(scene, {farZ:-13, nearZ:4, propZ:-7});
 const windStreaks=createWindStreaks(scene);
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 
 // ---------- props ----------
 let pennant;
@@ -476,6 +582,7 @@ function collide(list) {
     if (a.state === 'fly' && !a.offBoard) {
       toLocal(a.p, a.lp);
       for (const b of list) if (onDeck(b) && Math.hypot(a.lp.x-b.lp.x,a.lp.z-b.lp.z) < BAG_R * 1.8 && a.lp.y < b.lp.y + BAG_H * 2 && a.lp.y > b.lp.y && a.v.y < 0) {
+        effects.play('hit');
         a.lv.copy(a.v).applyQuaternion(boardQi); a.lv.y = 0;
         a.lv.multiplyScalar(a.arc === 2 ? 0.12 : 0.55); a.lp.y = BAG_H * 3;
         a.state = 'slide'; a.touched = true; toWorld(a.lp,a.p); break;
@@ -492,6 +599,7 @@ function collide(list) {
       a.lp.x -= nx * ov * wa; a.lp.z -= nz * ov * wa; b.lp.x += nx * ov * (1 - wa); b.lp.z += nz * ov * (1 - wa);
       const vr = (b.lv.x - a.lv.x) * nx + (b.lv.z - a.lv.z) * nz;
       if (vr < 0) {
+        if (vr < -.2) effects.play('hit');
         const jn = -(1 + BAG_E) * vr / 2;
         a.lv.x -= jn * nx; a.lv.z -= jn * nz; b.lv.x += jn * nx; b.lv.z += jn * nz;
       }
@@ -566,6 +674,7 @@ for (let i = 0; i < 14; i++) {
   m.visible = false; scene.add(m); boardDust.push({m,v:new THREE.Vector3(),life:0});
 }
 function burst(at, plain = false) {
+  if(reducedMotion.matches)return;
   for (const c of plain ? boardDust : confetti) {
     c.m.position.copy(at);
     c.v.set((Math.random()-.5)*(plain ? .65 : 2.4), plain ? .3+Math.random()*.5 : 1.5+Math.random()*2.5, (Math.random()-.5)*(plain ? .65 : 2.4));
@@ -586,7 +695,7 @@ function updateFlightTrail(dt) {
     c.life=Math.max(0,c.life-dt); c.m.visible=c.life>0 && M.phase==='flying';
     c.m.material.opacity=.24*c.life/.18;
   }
-  if (!b || b.state!=='fly') {trailTime=0;return;}
+  if (reducedMotion.matches || !b || b.state!=='fly') {trailTime=0;return;}
   trailTime+=dt;
   if (trailTime>=.06) {
     trailTime%=.06;
@@ -603,8 +712,13 @@ const ui = { s: [$('s0'), $('s1')], p: [$('p0'), $('p1')], t: [$('t0'), $('t1')]
 const M = {
   paused:false,
   vs: 'cpu', exact: false, scores: [0, 0], inning: 1, first: 0, k: 0, phase: 'menu', aim: 0, ctrl: 'drag',
-  position: [0, 0], heights: [1,1], practice:false, practiceStats:{throws:0,in:0,on:0}, sweetShift:0, spin: 0, arc: 1, side: ['slick', 'slick'], active: null, before: null, cpu: null, history: [], winner: -1, lastPower: null, power:0,
+  position: [0, 0], heights: [1,1], practice:false, bankedIn:0, practiceStats:{throws:0,in:0,on:0}, sweetShift:0, spin: 0, arc: 1, side: ['slick', 'slick'], active: null, before: null, cpu: null, history: [], winner: -1, lastPower: null, power:0,
 };
+const effects=createEffects();
+for(const event of ['pointerdown','keydown','click'])addEventListener(event,effects.unlock,true);
+$('effects-volume').value=effects.volume*100;
+$('effects-volume').oninput=e=>{effects.setVolume(+e.target.value/100);effects.unlock();effects.play('board');};
+
 const gameTimers = new Set();
 function gameAfter(fn,ms){const timer={fn,left:ms};gameTimers.add(timer);return timer;}
 function pauseGame(){
@@ -629,9 +743,13 @@ const releaseX=(t)=>RX[t]+(isHuman(t)?M.position[t]:0);
 const thrower = (k = M.k) => M.practice ? 0 : (k % 2 === 0 ? M.first : 1 - M.first);
 const isHuman = (t) => t === 0 || M.vs === '2p';
 const teamName = (t) => (M.vs === 'cpu' ? (t === 0 ? 'YOU' : M.career ? roster[Math.min(career.fight,roster.length-1)].name : 'CPU') : TEAM[t]);
+// Short upper-case names for messages, so the scoreboard and callouts agree in every mode.
+const callName = (t) => (M.vs === 'cpu' ? teamName(t).split(' ').at(-1).toUpperCase() : TEAM[t]);
+const throwsFirst = (t) => callName(t) + (M.vs === 'cpu' && t === 0 ? ' THROW FIRST' : ' THROWS FIRST');
 const settled = () => bags.every((b) => ['board', 'grass', 'in', 'removed'].includes(b.state) && !(b.state === 'grass' && b.dead));
 function lie() { // score as the bags lie right now (only final after all 8)
-  const pts = [0, 0], inC = [0, 0], onC = [0, 0];
+  const bank = M.practice ? M.bankedIn : 0;
+  const pts = [3*bank, 0], inC = [bank, 0], onC = [0, 0];
   for (const b of bags) {
     if (b.state === 'in') { pts[b.team] += 3; inC[b.team]++; }
     else if (b.state === 'board' && !b.dead) { pts[b.team] += 1; onC[b.team]++; }
@@ -644,8 +762,12 @@ windArrow.fillStyle = '#ffe45e';
 for (const [y,x,w] of [[1,5,2],[2,4,4],[3,3,6],[4,2,8],[5,1,10],[6,5,2],[7,5,2],[8,5,2],[9,5,2],[10,5,2]]) windArrow.fillRect(x,y,w,1);
 const BAG_MENU_KEY='backyard-cornhole-bag-menu-collapsed';
 const compactBagOptions=matchMedia('(pointer:coarse),(max-width:600px)');
-let bagMenuCollapsed=compactBagOptions.matches;
-try{if(!compactBagOptions.matches)bagMenuCollapsed=localStorage.getItem(BAG_MENU_KEY)==='true';}catch{}
+const drawerKey=()=>compactBagOptions.matches?BAG_MENU_KEY+'-mobile':BAG_MENU_KEY;
+function drawerPreference(){
+  try{const value=localStorage.getItem(drawerKey());if(value!=null)return value==='true';}catch{}
+  return compactBagOptions.matches;
+}
+let bagMenuCollapsed=drawerPreference();
 function updateBagDrawer(){
   $('bag-drawer').classList.toggle('collapsed',bagMenuCollapsed);
   $('bag-menu').inert=bagMenuCollapsed;
@@ -654,40 +776,46 @@ function updateBagDrawer(){
   $('bag-chevron').textContent=bagMenuCollapsed?'▶':'◀';
   $('bag-picks').textContent=`${['PUSH','NORMAL','KOBE'][M.arc]} · ${M.side[thrower()].toUpperCase()}`;
 }
-compactBagOptions.addEventListener('change',()=>{if(compactBagOptions.matches)bagMenuCollapsed=true;updateBagDrawer();});
+compactBagOptions.addEventListener('change',()=>{bagMenuCollapsed=drawerPreference();updateBagDrawer();});
 $('bag-handle').onclick=()=>{
   bagMenuCollapsed=!bagMenuCollapsed;
-  try{localStorage.setItem(BAG_MENU_KEY,String(bagMenuCollapsed));}catch{}
+  try{localStorage.setItem(drawerKey(),String(bagMenuCollapsed));}catch{}
   updateBagDrawer();
 };
 function renderHud() {
   // Keep human height in sync even during the incoming thrower's wait phase.
   if (isHuman(thrower())) M.arc = M.heights[thrower()];
   updateBagDrawer();
+  $('hud').classList.toggle('practice', M.practice);
   $('hud').classList.toggle('menu', ['menu', 'intro', 'champion'].includes(M.phase));
   for (const t of [0, 1]) {
     ui.s[t].textContent = M.scores[t];
     ui.n[t].textContent = teamName(t);
-    const thrown = bags.filter((b) => b.team === t).length;
+    const thrown = M.practice ? M.practiceStats.throws : bags.filter((b) => b.team === t).length;
     ui.p[t].innerHTML = [0, 1, 2, 3].map((i) => `<i class="${i < thrown ? 'used' : ''}"></i>`).join('');
     ui.t[t].classList.toggle('now', (M.phase === 'aim' || M.phase === 'cpu') && thrower() === t);
   }
   ui.inn.textContent = 'ROUND ' + M.inning;
+  $('round-points').hidden=M.practice;
+  if(!M.practice){
+    const [red,blue]=lie().pts;
+    $('round-points').textContent=`${callName(0)} ${red} · ${callName(1)} ${blue}`;
+  }
   ui.goal.textContent = M.exact ? 'EXACTLY 21' : 'FIRST TO 21';
   ui.goal.classList.toggle('practice', M.practice);
   const t = thrower();
   if (M.phase === 'aim' || M.phase === 'cpu') {
     ui.turn.className = 'ol ' + (t ? 'blue' : 'red');
-    ui.turn.textContent = M.vs === 'cpu' ? (t === 0 ? 'YOUR THROW' : 'CPU’S THROW') : TEAM[t] + "'S THROW";
-    ui.turn.style.opacity = 1;
+    ui.turn.textContent = M.vs === 'cpu' && t === 0 ? 'YOUR THROW' : callName(t) + '’S THROW';
+    ui.turn.style.opacity = M.practice ? 0 : 1;
   } else ui.turn.style.opacity = 0;
   $('wind').hidden = wind.mph <= 0;
   $('wind-speed').textContent = `${wind.mph} MPH`;
   $('wind-arrow').style.transform = `rotate(${wind.angle}rad)`;
-  $('wind').setAttribute('aria-label', `Wind blowing ${['away','away and right','right','toward you and right','toward you','toward you and left','left','away and left'][Math.round(wind.angle/(Math.PI/4))%8]} at ${wind.mph} miles per hour`);
+  $('wind').setAttribute('aria-label', `Wind blowing ${['away','away and right','right','toward you and right','toward you','toward you and left','left','away and left'][(Math.round(wind.angle/(Math.PI/4))%8+8)%8]} at ${wind.mph} miles per hour`);
   document.querySelectorAll('[data-height]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.height===M.arc)));
   $('reset-bags').hidden=!M.practice;
-  $('reset-bags').disabled=M.phase!=='aim'||bags.length===0;
+  $('reset-bags').disabled=M.phase!=='aim'||(!bags.length&&!M.bankedIn);
   ui.t[1].hidden=M.practice;
   if(M.practice){const n=M.practiceStats;ui.inn.textContent='SOLO PRACTICE';ui.goal.textContent=`${n.in} IN · ${n.on} ON BOARD\n${n.throws ? Math.round((n.in+n.on)/n.throws*100):0}% HIT · ${n.throws} THROWS`;}
   $('setup').textContent = arcNames[M.arc];
@@ -695,10 +823,11 @@ function renderHud() {
 
 }
 function hint() {}
-let msgTimer;
-function say(big, small = '', ms = 1400) {
+let msgTimer, msgShowing = false;
+function say(big, small = '', ms = 1400, tone = 'plain') {
+  msgShowing = true; ui.msg.setAttribute('data-tone', tone);
   ui.msg.innerHTML = big + (small ? `<small>${small}</small>` : ''); ui.msg.classList.add('on');
-  gameTimers.delete(msgTimer); msgTimer = gameAfter(() => ui.msg.classList.remove('on'), ms);
+  gameTimers.delete(msgTimer); msgTimer = gameAfter(() => { msgShowing = false; ui.msg.classList.remove('on'); }, ms);
 }
 function setMeter(p) { M.power=clamp(p,0,1); }
 function showShotArrow(b,actualPower){
@@ -707,7 +836,20 @@ function showShotArrow(b,actualPower){
 }
 const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 
-function clearBags() { for (const b of bags) scene.remove(b.mesh); bags.length = 0; }
+function clearBags() {
+  for (const b of bags) scene.remove(b.mesh);
+  bags.length = 0; M.bankedIn = 0; M.active = M.before = null;
+}
+function collectPracticeBags() {
+  // Keep the visible layout, including blockers. Bank hole points until Clear Board.
+  for (let i = bags.length - 1; i >= 0; i--) {
+    const b = bags[i];
+    if (b.state !== 'removed' && b.state !== 'in') continue;
+    if (b.state === 'in') M.bankedIn++;
+    scene.remove(b.mesh);
+    bags.splice(i, 1);
+  }
+}
 // Career saves only completed fights; an interrupted match restarts the current opponent.
 const roster = [
  ['Slidin’ Steve','The Patio Pusher','Beanbag Bend','2–7','Your bags are in my driveway!','slider','#45bca4',0],
@@ -720,6 +862,16 @@ const roster = [
  ['Reign Supreme','The Bag Baroness','Crown Corners','35–0','The throne has no room for two!','champion','#ffe45e',3]
 ].map((r,i)=>({name:r[0],nick:r[1],home:r[2],record:r[3],taunt:r[4],style:r[5],color:r[6],circuit:r[7],level:i}));
 const circuits=['Backyard Circuit','County Fair','Tailgate Pro','King’s Court'];
+const lessons=[
+ 'Repeat a steady Normal throw to land on the board.',
+ 'Step sideways to open a lane past a blocker.',
+ 'Use Kobe to lob over a crowded board.',
+ 'Try Sticky to stop short or Slick to slide.',
+ 'When Ted misses, play for a safe board point.',
+ 'Watch Sierra’s curve. Leave space beside the hole.',
+ 'Keep your bags away from edges Duke can attack.',
+ 'Aim into the wind. Protect a lead with board points.'
+];
 const SAVE_KEY='backyard-cornhole-career-v1';
 let career={fight:0,wins:0}, saveNote='';
 try { const c=JSON.parse(localStorage.getItem(SAVE_KEY)); if(c && Number.isInteger(c.fight) && c.fight>=0 && c.fight<=roster.length && Number.isInteger(c.wins) && c.wins>=c.fight) career={fight:c.fight,wins:c.wins}; } catch { saveNote='Progress won’t save on this device.'; }
@@ -740,22 +892,29 @@ function portrait(o){
 }
 function careerMap(){
  M.career=false; M.phase='menu'; clearBags(); ui.title.classList.add('gone');
- ui.panel.innerHTML=`<div class="pt">ROAD TO CORNHOLE KING</div><div class="ladder">${roster.map((o,i)=>`<div class="${i<career.fight?'done':i===career.fight?'current':''}">${i<career.fight?'✓':i===career.fight?'▶':'·'} ${o.name} · ${circuits[o.circuit]}</div>`).join('')}</div><div class="pd">${career.wins} WINS · ${career.fight}/8 CLEARED</div><button class="go" id="career-go">${career.fight===8?'VIEW TROPHY':'CONTINUE'}</button><button class="hb" id="back">MAIN MENU</button><div id="save-note">${saveNote}</div>`;
+ ui.panel.innerHTML=`<div class="pt">ROAD TO CORNHOLE KING</div><div class="ladder">${circuits.map((name,c)=>`<div><h3>${name.toUpperCase()}</h3>${roster.filter(o=>o.circuit===c).map(o=>`<div class="${o.level<career.fight?'done':o.level===career.fight?'current':'locked'}">${o.level<career.fight?'✓':o.level===career.fight?'▶':'·'} ${o.name}</div>`).join('')}</div>`).join('')}</div><div class="pd">${career.wins} WINS · ${career.fight}/8 CLEARED</div><button class="go" id="career-go">${career.fight===8?'VIEW TROPHY':'CONTINUE'}</button><button class="hb" id="back">MAIN MENU</button><div id="save-note">${saveNote}</div>`;
  ui.panel.hidden=false; $('career-go').onclick=()=>career.fight===8?champion():careerIntro(); $('back').onclick=showMenu; renderHud();
 }
 function careerIntro(){
  const o=roster[career.fight]; M.phase='intro'; ui.title.classList.add('gone');
- ui.panel.innerHTML=`<div class="pt">${circuits[o.circuit]} · MATCH ${career.fight+1}/8</div><div class="pd">NEXT UP: ${o.name}</div>${portrait(o)}<div class="pd">“${o.nick}”<br>${o.taunt}<br>${o.style.toUpperCase()} · ${o.circuit===0?'CALM AIR':o.circuit===1?'LIGHT WIND':'STRONG WIND'}</div><button class="go" id="fight">LET’S TOSS</button><button class="hb" id="back">CIRCUIT MAP</button>`;
+ ui.panel.innerHTML=`<div class="pt">${circuits[o.circuit]} · MATCH ${career.fight+1}/8</div><div class="pd">NEXT UP: ${o.name}</div>${portrait(o)}<div class="pd">“${o.nick}”<br>${o.taunt}<br>${o.level===0?'NORMAL · SLICK':o.style.toUpperCase()} · ${windTier(o.circuit).join('–')} MPH WIND<br>${lessons[o.level]}</div><button class="go" id="fight">LET’S TOSS</button><button class="hb" id="back">CIRCUIT MAP</button>`;
  ui.panel.hidden=false; $('fight').onclick=()=>startMatch({career:true,vs:'cpu',exact:false}); $('back').onclick=careerMap; renderHud();
 }
 function champion(){
  M.phase='champion'; ui.panel.hidden=false; ui.title.classList.add('gone');
  ui.panel.innerHTML='<div class="pt">ALL FOUR CIRCUITS CONQUERED</div><div class="big">CORNHOLE KING!</div>'+portrait(roster[7])+'<div class="pd">All eight rivals defeated.</div><button class="go" id="back">CIRCUIT MAP</button><button class="hb" id="restart">NEW CAREER</button>';
- $('back').onclick=careerMap; $('restart').onclick=()=>{career={fight:0,wins:0};saveCareer();careerMap();}; burst(HOLE_WORLD); renderHud();
+ $('back').onclick=careerMap;
+ $('restart').onclick=()=>{
+  ui.panel.innerHTML='<div class="pt">START A NEW CAREER?</div><div class="pd">This clears your wins and trophy.</div><button class="go" id="back">KEEP TROPHY</button><button class="hb" id="confirm-reset">CLEAR AND START</button>';
+  $('back').onclick=champion;
+  $('confirm-reset').onclick=()=>{career={fight:0,wins:0};saveCareer();careerMap();};
+  $('back').focus();
+ };
+ burst(HOLE_WORLD); renderHud();
 }
 function careerResult(win){
  const o=roster[career.fight]; if(win===0){career.fight++;career.wins++;saveCareer();}
- ui.panel.innerHTML=`<div class="pt">${win===0?'CIRCUIT VICTORY':'RIVAL WINS'}</div>${portrait(o)}<div class="pd">${win===0?'You beat':'You lost to'} ${o.name}<br>${M.scores[0]} – ${M.scores[1]}<br>${win===0?'Next rival unlocked!':'Try again.'}<br>${saveNote}</div><button class="go" id="next-fight">${win===0?(career.fight===8?'CLAIM THE CROWN':'NEXT UP'):'TRY AGAIN'}</button><button class="hb" id="back">CIRCUIT MAP</button>`;
+ ui.panel.innerHTML=`<div class="pt">${win===0?'CIRCUIT VICTORY':'RIVAL WINS'}</div>${portrait(o)}<div class="pd">${win===0?'You beat':'You lost to'} ${o.name}<br>${M.scores[0]} – ${M.scores[1]}<br>${win===0?(career.fight===roster.length?'All eight rivals defeated!':'Next rival unlocked!'):(M.lastMiss||lessons[o.level])}<br>${saveNote}</div><button class="go" id="next-fight">${win===0?(career.fight===8?'CLAIM THE CROWN':'NEXT UP'):'TRY AGAIN'}</button><button class="hb" id="back">CIRCUIT MAP</button>`;
  $('next-fight').onclick=()=>career.fight===8?champion():careerIntro(); $('back').onclick=careerMap;
 }
 // Calibrated against independent throws with the live 240 Hz physics.
@@ -823,22 +982,23 @@ function showMenu() {
   renderHud();
 }
 function startMatch(opts = {}) {
-  if(compactBagOptions.matches)bagMenuCollapsed=true;
   cancelPull();
   gameTimers.clear();M.paused=false;
   if (opts.vs) M.vs = opts.vs; if (opts.exact != null) M.exact = opts.exact;
-  M.career = opts.career === true;
+  M.career = opts.career === true; M.lastMiss='';
   M.practice=opts.practice===true;M.practiceStats={throws:0,in:0,on:0};M.heights=[1,1];
   M.sweetShift=0;
   const color=M.career?roster[career.fight].color:'#2f5fe8';
   for(const mat of Object.values(TEAM_MATS[1])){mat.map.dispose();mat.dispose();}
   TEAM_MATS[1]=bagMats(color,'#252237','#ffffff');
   document.documentElement.style.setProperty('--rival',color);
+  document.documentElement.style.setProperty('--blue',M.career?color:'#8fc6ee');
   M.position = [0, 0]; M.spin = 0; M.arc = 1;
   M.scores = [0, 0]; M.inning = 1; M.history = []; M.winner = -1;
   M.first = opts.first != null ? opts.first : (Math.random() < 0.5 ? 0 : 1);   // coin toss
   ui.panel.hidden = true; ui.title.classList.add('gone');
-  say('COIN TOSS', TEAM[M.first] + ' THROWS FIRST', 1500);
+  if (M.practice) say('PRACTICE', 'UNLIMITED THROWS', 1500);
+  else say('COIN TOSS', throwsFirst(M.first), 1500);
   beginInning(900);
 }
 function beginInning(delay = 300) {
@@ -850,6 +1010,7 @@ function nextTurn() {
   if(['menu','intro','champion'].includes(M.phase))return;
   if (!M.practice && M.k >= 8) { M.phase = 'settle'; renderHud(); return; }
   const t = thrower(); M.aim = 0; M.arc=M.heights[t]; setMeter(0);
+  if(isHuman(t))M.position[t]=visibleStance(M.position[t]);
   held.material = TEAM_MATS[t][M.side[t] === 'slick' ? 'sticky' : 'slick'];
   if (isHuman(t)) M.phase = 'aim';
   else {
@@ -874,23 +1035,52 @@ function throwBag(power, drift = 0, team = thrower()) {
   b.mesh.quaternion.copy(held.quaternion);
   b.releaseQ = held.quaternion.clone();
   if (!isHuman(team)) b.spin += drift * 2; b.tumble = 0.6 + Math.random();
+  effects.play('throw');
+  M.beforePoints = lie().pts;
   M.before = bags.map((o) => ({ o, s: o.state }));
   bags.push(b); M.active = b; M.phase = 'flying'; M.lastPower = power; setMeter(power);
   if(isHuman(team))showShotArrow(b,actualPower);
   renderHud();
   return true;
 }
+// One reading of a miss, shared by the callout and the tournament loss card.
+function missAdvice(b) {
+  if (b.offBoard) return b.side === 'sticky'
+    ? { call: 'SLID OFF · SOFTER PULL', tip: 'Slid off? Use a softer pull.' }
+    : { call: 'SLID OFF · TRY STICKY', tip: 'Slid off? Try Sticky for a shorter slide.' };
+  if (b.p.z > BOARD_Z) return { call: 'SHORT · PULL FARTHER', tip: 'Short last time? Pull a little farther.' };
+  if (b.p.z < BOARD_Z - L) return { call: 'LONG · PULL LESS', tip: 'Went long? Shorten your pull.' };
+  return { call: b.p.x < 0 ? 'WIDE LEFT' : 'WIDE RIGHT', tip: wind.mph > 0 ? 'Missed wide? Aim a little into the wind.' : 'Missed wide? Line up with the hole.' };
+}
 function afterThrow() {
   const b = M.active; M.active = null;
   const knockedIn = M.before.filter(({ o, s }) => s !== 'in' && o.state === 'in');
   const knockedOff = M.before.filter(({ o, s }) => s === 'board' && !onDeck(o) && o.state !== 'in');
-  if (b.state === 'in') { say(b.swish ? 'SWISH!' : 'CORNHOLE!', '3 POINTS'); burst(HOLE_WORLD.clone().setY(HOLE_WORLD.y + 0.1)); }
-  else if (b.state === 'board') { say(holeDist(b.lp) < HOLE_R + BAG_R * 0.6 ? 'HANGER!' : 'ON THE BOARD', '1 POINT'); burst(b.p, true); }
+  if (b.state === 'in') { say(b.swish ? 'SWISH!' : 'CORNHOLE!', '3 POINTS', 1400, 'hole'); burst(HOLE_WORLD.clone().setY(HOLE_WORLD.y + 0.1)); }
+  else if (b.state === 'board') { say(holeDist(b.lp) < HOLE_R + BAG_R * 0.6 ? 'HANGER!' : 'ON THE BOARD', '1 POINT', 1400, 'board'); burst(b.p, true); }
   else if (b.dead) say('GROUNDER', 'GRASS FIRST · NO SCORE', 1300);
-  else say(b.offBoard ? 'OFF THE BOARD' : 'MISS', '0', 1100);
-  if (knockedIn.length) { gameAfter(() => say('KNOCKED IN!', knockedIn.map(({ o }) => TEAM[o.team]).join(' + ') + ' BAG +3'), 900); burst(HOLE_WORLD.clone().setY(HOLE_WORLD.y + 0.1)); }
-  else if (knockedOff.length) gameAfter(() => say('KNOCKED OFF!', knockedOff.map(({ o }) => TEAM[o.team]).join(' + ') + ' BAG'), 900);
-  if(M.practice){const n=M.practiceStats;n.throws++;n.in+=b.state==='in'?1:0;n.on+=b.state==='board'?1:0;}
+  else say(b.offBoard ? 'OFF THE BOARD' : 'MISS', isHuman(b.team) ? missAdvice(b).call : 'NO SCORE', 1400);
+  // Keep the rule, then add what to change.
+  if (b.dead && isHuman(b.team)) ui.msg.innerHTML = ui.msg.innerHTML.replace('</small>', '<br>' + missAdvice(b).call + '</small>');
+  M.before = null;
+  if (knockedIn.length || knockedOff.length) {
+    const title = knockedIn.length ? (knockedOff.length ? 'KNOCKED IN + OFF!' : 'KNOCKED IN!') : 'KNOCKED OFF!';
+    const changes = lie().pts.map((points, team) => {
+      const delta = points - M.beforePoints[team];
+      return callName(team) + ' ' + (delta > 0 ? '+' : '') + delta;
+    });
+    const text = M.practice ? changes[0] : 'ROUND · ' + changes.join(' · ');
+    gameAfter(() => say(title, text), 900);
+    if (knockedIn.length) burst(HOLE_WORLD.clone().setY(HOLE_WORLD.y + 0.1));
+  }
+  if (M.career && b.team === 0 && !['board','in'].includes(b.state)) {
+    M.lastMiss = missAdvice(b).tip;
+  }
+  if (M.practice) {
+    const n = M.practiceStats;
+    n.throws++; n.in += b.state === 'in' ? 1 : 0; n.on += b.state === 'board' ? 1 : 0;
+    collectPracticeBags();
+  }
   M.k++; M.phase = 'wait'; renderHud();
   gameAfter(nextTurn, knockedIn.length || knockedOff.length ? 1500 : 750);
 }
@@ -905,24 +1095,26 @@ function scoreInning() {
     M.first = scorer;                 // last scoring team throws first; a wash keeps the same order
   }
   const win = scorer >= 0 && (M.exact ? M.scores[scorer] === 21 : M.scores[scorer] >= 21) ? scorer : -1;
+  if (net && !bust) effects.play('score');
   M.history.push({ inning: M.inning, pts, inC, onC, net, scorer, bust, scores: [...M.scores] });
   M.phase = win >= 0 ? 'over' : 'summary'; M.winner = win;
   renderHud();
-  const head = win >= 0 ? `<div class="pt">FINAL</div><div class="big ${win ? 'b' : 'r'}">${M.vs === 'cpu' ? (win === 0 ? 'YOU WIN!' : 'CPU WINS') : TEAM[win] + ' WINS!'}</div>`
-    : `<div class="pt">ROUND ${M.inning}</div><div class="big">${scorer < 0 ? 'WASH' : TEAM[scorer] + ' +' + net}</div>`;
-  ui.panel.innerHTML = head + `
-    <div class="row"><div class="r">RED<b>${pts[0]}</b>${inC[0]} IN · ${onC[0]} ON</div><div>vs</div><div class="b">BLUE<b>${pts[1]}</b>${inC[1]} IN · ${onC[1]} ON</div></div>
-    <div class="pd">${scorer < 0 ? 'TIED ROUND · NO POINTS' : `${pts[scorer]} − ${pts[1 - scorer]} = ${net} (CANCELLATION)`}${bust ? '<br><span style="color:#ff8a80">BUST! OVER 21 · BACK TO 13</span>' : ''}<br>
-    MATCH: <span class="r">RED ${M.scores[0]}</span> · <span class="b">BLUE ${M.scores[1]}</span><br>
-    ${win >= 0 ? '' : `${TEAM[M.first]} THROWS FIRST`}</div>
-    <button class="go" id="go">${win >= 0 ? 'NEW MATCH' : 'NEXT ROUND'}</button>`;
+  const title = win >= 0 ? (M.vs === 'cpu' && win === 0 ? 'YOU WIN!' : callName(win) + ' WINS!') : scorer < 0 ? 'WASH' : callName(scorer) + ' +' + net;
+  const row = (t) => `<tr><th scope="row" class="${t ? 'b' : 'r'}">${callName(t)}</th><td>${inC[t]}</td><td>${onC[t]}</td><td>${pts[t]}</td><td class="total">${M.scores[t]}</td></tr>`;
+  const why = bust ? 'BUST! OVER 21 · BACK TO 13' : scorer < 0 ? 'TIED ROUND · NO POINTS' : `${pts[scorer]} − ${pts[1 - scorer]} = ${net} ${net === 1 ? 'POINT' : 'POINTS'}`;
+  ui.panel.innerHTML = `<div class="pt">${win >= 0 ? 'FINAL' : 'ROUND ' + M.inning}</div><div class="big ${scorer < 0 ? '' : scorer ? 'b' : 'r'}">${title}</div>
+    <table class="card-table"><thead><tr><td></td><th scope="col">HOLE</th><th scope="col">BOARD</th><th scope="col">ROUND</th><th scope="col">TOTAL</th></tr></thead><tbody>${row(0)}${row(1)}</tbody></table>
+    <div class="pd">${why}${win >= 0 ? '' : '<br>' + throwsFirst(M.first)}</div>
+    <button class="go" id="go">${win >= 0 ? 'REMATCH' : 'NEXT ROUND'}</button>${win >= 0 ? '<button class="hb" id="to-menu">MAIN MENU</button>' : ''}`;
   ui.panel.hidden = false;
   $('go').onclick = (e) => { e.stopPropagation(); advance(); };
+  if(win>=0) $('to-menu').onclick = showMenu;
   if(win>=0 && M.career) careerResult(win);
+  ($('next-fight')||$('go')).focus();
 }
 function advance() {
   if (M.phase === 'summary') { ui.panel.hidden = true; M.inning++; beginInning(); }
-  else if (M.phase === 'over') { clearBags(); showMenu(); }
+  else if (M.phase === 'over') startMatch({ career: M.career });
 }
 
 
@@ -954,52 +1146,124 @@ function physicalPower(p){
 document.querySelectorAll('[data-side]').forEach(b=>b.onclick=()=>{if(!humanTurn())return;M.side[thrower()]=b.dataset.side;held.material=TEAM_MATS[thrower()][b.dataset.side==='slick'?'sticky':'slick'];renderHud();});
 $('menu').onclick=pauseGame;
 $('reset-bags').onclick=()=>{if(!M.practice || !humanTurn())return;clearBags();renderHud();};
-$('reset-bags').onkeydown=e=>{if(e.key==='Enter'||e.key===' ')e.stopPropagation();};
 document.querySelectorAll('[data-height]').forEach(b=>b.onclick=()=>{if(!humanTurn())return;M.arc=+b.dataset.height;M.heights[thrower()]=M.arc;renderHud();});
 
 // ---------- distance-based pull and release ----------
 let drag=null,swipeTimer;
 const humanTurn=()=>!M.paused&&!$('help-dialog').open&&M.phase==='aim'&&isHuman(thrower());
 function bagScreen(x=releaseX(thrower())){const p=new THREE.Vector3(x,REL_Y,REL_Z).project(camera),r=wrap.getBoundingClientRect();return {x:r.left+(p.x+1)*r.width/2,y:r.top+(1-p.y)*r.height/2};}
+function visibleStance(position){
+ const scale=(bagScreen(.45).x-bagScreen(0).x)/.45;
+ const limit=Math.min(.45,Math.max(0,(wrap.clientWidth/2-4)/scale-BAG*.6));
+ return clamp(position,-limit,limit);
+}
 function showAim(from,to,pulling=false,power=physicalPower(M.power)){
  const overlay=$('swipe-feedback'),r=wrap.getBoundingClientRect();clearTimeout(swipeTimer);overlay.setAttribute('viewBox',`0 0 ${r.width} ${r.height}`);
  for(const id of ['swipe-outline','swipe-line'])for(const [key,val]of Object.entries({x1:from.x-r.left,y1:from.y-r.top,x2:to.x-r.left,y2:to.y-r.top}))$(id).setAttribute(key,val);
  paintPowerArrow(overlay,power,from,to,r);
  overlay.classList.add('shown');overlay.classList.toggle('pulling',pulling);if(!pulling)swipeTimer=setTimeout(()=>overlay.classList.remove('shown'),2400);
 }
-function pullAt(point){const dy=Math.max(0,point.y-drag.anchor.y),dx=point.x-drag.anchor.x;
- return {power:powerFromPull(dy),aim:clamp(Math.atan(-dx/Math.max(24,dy))*.65,-AIM_MAX,AIM_MAX)};
+function pullAt(point){
+ const {anchor}=drag,dy=point.y-anchor.y,dx=point.x-anchor.x;
+ const power=powerFromPull(dy,wrap.getBoundingClientRect().bottom-1-anchor.y);
+ // Small screens still need more than a few horizontal pixels to aim.
+ return {power,aim:power?clamp(Math.atan(-dx/Math.max(120,dy))*.65,-AIM_MAX,AIM_MAX):0};
 }
-function cancelPull(){drag=null;wrap.classList.remove('drag');$('swipe-feedback').classList.remove('shown','pulling');}
-function updatePull(point){const pull=pullAt(point),origin=bagScreen(),yaw=pull.aim,length=powerArrowLength(physicalPower(pull.power));M.aim=pull.aim;setMeter(pull.power);
+const COACH_KEY='backyard-cornhole-throw-learned';
+const coach=createCoach({
+ learned:(()=>{try{return localStorage.getItem(COACH_KEY)==='1';}catch{return false;}})(),
+ onLearned:()=>{try{localStorage.setItem(COACH_KEY,'1');}catch{}},
+});
+const COACH_TEXT={pull:'PULL THE BAG DOWN<small>THEN RELEASE TO TOSS</small>',release:'RELEASE TO TOSS<small>BACK TO START CANCELS</small>'};
+let coachView=null;
+function updateCoach(dt){
+ const pulling=drag?.mode==='pull'&&M.power>0;
+ const ready=humanTurn()&&!msgShowing&&ui.panel.hidden&&(!compactBagOptions.matches||bagMenuCollapsed);
+ const view=coach.tick(dt,{ready,pulling});
+ if(view!==coachView){
+  coachView=view;$('coach').hidden=!view;
+  if(view)$('coach').innerHTML=COACH_TEXT[view];
+  $('coach-arrow').toggleAttribute('hidden',view!=='pull');
+ }
+ if(view==='pull'){
+  const p=bagScreen(),r=wrap.getBoundingClientRect(),half=bagScreen(releaseX(thrower())+BAG*.6).x-p.x;
+  $('coach-arrow').style.left=p.x-r.left+'px';$('coach-arrow').style.top=p.y-r.top+half-2+'px';
+ }
+}
+function cancelPull(){
+ const id=drag?.id;drag=null;
+ if(id!=null && wrap.hasPointerCapture(id))wrap.releasePointerCapture(id);
+ if(M.phase==='aim'){M.aim=0;setMeter(0);}
+ wrap.classList.remove('drag');clearTimeout(swipeTimer);
+ $('swipe-feedback').classList.remove('shown','pulling');
+}
+function updatePull(point){
+ const pull=pullAt(point),origin=bagScreen(),yaw=pull.aim,length=powerArrowLength(physicalPower(pull.power));
+ M.aim=pull.aim;setMeter(pull.power);
+ if(!pull.power){$('swipe-feedback').classList.remove('shown','pulling');return;}
  showAim(origin,{x:origin.x+Math.sin(yaw)*length,y:origin.y-Math.cos(yaw)*length},true);const r=wrap.getBoundingClientRect();
  $('pull-grip').setAttribute('cx',point.x-r.left);$('pull-grip').setAttribute('cy',point.y-r.top);
  for(const [key,val]of Object.entries({x1:origin.x-r.left,y1:origin.y-r.top,x2:point.x-r.left,y2:point.y-r.top}))$('pull-tether').setAttribute(key,val);
 
 }
 wrap.addEventListener('pointerdown',e=>{
+ if(e.isPrimary===false){if(drag)cancelPull();return;}
  if(e.button!==0||drag||e.target.closest('#bag-drawer,button,dialog,a')||!ui.panel.hidden||!humanTurn())return;
- const p=bagScreen(),point={x:e.clientX,y:e.clientY};if(Math.hypot(point.x-p.x,point.y-p.y)>Math.max(34,Math.abs(bagScreen(releaseX(thrower())+BAG*.6).x-p.x)+12))return;
- $('swipe-feedback').classList.remove('shown');drag={id:e.pointerId,mode:'pending',anchor:point,offset:point.x-p.x};wrap.classList.add('drag');try{wrap.setPointerCapture(e.pointerId);}catch{}
+ const p=bagScreen(),point={x:e.clientX,y:e.clientY};if(Math.hypot(point.x-p.x,point.y-p.y)>Math.max(34,Math.abs(bagScreen(releaseX(thrower())+BAG*.6).x-p.x)+12)){coach.failed();return;}
+ $('swipe-feedback').classList.remove('shown');drag={id:e.pointerId,mode:'pending',anchor:point,start:point,offset:point.x-p.x};wrap.classList.add('drag');try{wrap.setPointerCapture(e.pointerId);}catch{}
 });
+function classifyDrag(point){
+ const dx=point.x-drag.anchor.x,dy=point.y-drag.anchor.y;
+ if(drag.mode==='pending'&&Math.hypot(dx,dy)>=8){
+  if(dy>0&&dy>=Math.abs(dx)*.55)drag.mode='pull';
+  else if(Math.abs(dx)>Math.abs(dy))drag.mode='position';
+ }
+ return {dx,dy};
+}
 wrap.addEventListener('pointermove',e=>{
- if(!drag||e.pointerId!==drag.id)return;const point={x:e.clientX,y:e.clientY},dx=point.x-drag.anchor.x,dy=point.y-drag.anchor.y;
- if(drag.mode==='pending'&&Math.hypot(dx,dy)>=8){if(dy>0&&dy>=Math.abs(dx)*.55)drag.mode='pull';else if(Math.abs(dx)>Math.abs(dy))drag.mode='position';}
+ if(!drag||e.pointerId!==drag.id)return;
+ const point={x:e.clientX,y:e.clientY}, {dx,dy}=classifyDrag(point);
  if(drag.mode==='position'){
-  if(dy>12&&dy>Math.abs(dx)*1.3){drag.mode='pull';drag.anchor={...drag.anchor,x:point.x};}
-  else{const a=bagScreen(-.45),b=bagScreen(.45);M.position[thrower()]=clamp(-.45+(point.x-drag.offset-a.x)/(b.x-a.x)*.9,-.45,.45);positionHeldBag(0);if(Math.abs(dx)>Math.abs(dy))drag.anchor=point;return;}
+  if(dy>CANCEL_PX&&dy>Math.abs(dx)*1.3){drag.mode='pull';drag.anchor={...drag.anchor,x:point.x};}
+  else{
+   const center=bagScreen(0).x,scale=(bagScreen(.45).x-center)/.45;
+   M.position[thrower()]=visibleStance((point.x-drag.offset-center)/scale);
+   positionHeldBag(0);if(Math.abs(dx)>Math.abs(dy))drag.anchor=point;return;
+  }
  }
  if(drag.mode==='pull')updatePull(point);
 });
 wrap.addEventListener('pointerup',e=>{
- if(!drag||e.pointerId!==drag.id)return;const pull=drag.mode==='pull'?pullAt({x:e.clientX,y:e.clientY}):null;drag=null;wrap.classList.remove('drag');$('swipe-feedback').classList.remove('pulling');
- if(pull&&pull.power>0&&humanTurn()){M.aim=pull.aim;throwBag(pull.power);}else{M.aim=0;cancelPull();}
+ if(!drag||e.pointerId!==drag.id)return;
+ // A quick pull may reach the threshold before a qualifying pointermove arrives.
+ const point={x:e.clientX,y:e.clientY};
+ if(drag.mode==='pending')classifyDrag(point);
+ const pull=drag.mode==='pull'?pullAt(point):null;
+ if(drag.mode==='pending'||drag.mode==='position'&&point.y-drag.start.y<-40)coach.failed();
+ drag=null;wrap.classList.remove('drag');$('swipe-feedback').classList.remove('pulling');
+ if(pull&&pull.power>0&&humanTurn()){M.aim=pull.aim;if(throwBag(pull.power))coach.threw();}else{M.aim=0;cancelPull();}
 });
-wrap.addEventListener('pointercancel',cancelPull);addEventListener('blur',cancelPull);addEventListener('resize',cancelPull);
+for(const event of ['pointercancel','lostpointercapture'])wrap.addEventListener(event,e=>{if(drag?.id===e.pointerId)cancelPull();});
+addEventListener('blur',cancelPull);
+addEventListener('resize',()=>{
+ cancelPull();camera.updateMatrixWorld();
+ if(humanTurn())M.position[thrower()]=visibleStance(M.position[thrower()]);
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelPull();});
 function flipSide(){if(!humanTurn())return;const t=thrower();M.side[t]=M.side[t]==='slick'?'sticky':'slick';held.material=TEAM_MATS[t][M.side[t]==='slick'?'sticky':'slick'];renderHud();}
 addEventListener('keydown',e=>{
- if($('help-dialog').open||$('pause-dialog').open)return;if(e.key==='Escape'){e.preventDefault();if(compactBagOptions.matches&&!bagMenuCollapsed){bagMenuCollapsed=true;updateBagDrawer();$('bag-handle').focus();}else pauseGame();return;}if(e.repeat)return;
- const k=e.key.toLowerCase();if(k==='h'&&humanTurn()){M.arc=(M.arc+1)%3;M.heights[thrower()]=M.arc;renderHud();}else if(k==='f')flipSide();else if(k===' '||k==='enter'){e.preventDefault();if(M.phase==='summary'||M.phase==='over')advance();}
+ if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.repeat||$('help-dialog').open||$('pause-dialog').open)return;
+ if(e.key==='Escape'&&ui.panel.hidden){
+  e.preventDefault();
+  if(compactBagOptions.matches&&!bagMenuCollapsed){$('bag-handle').click();$('bag-handle').focus();}
+  else pauseGame();
+  return;
+ }
+ if(e.target.closest?.('input,select,textarea,[contenteditable]'))return;
+ if((e.key===' '||e.key==='Enter')&&e.target.closest?.('button,a'))return;
+ const k=e.key.toLowerCase();if(k==='h'&&humanTurn()){M.arc=(M.arc+1)%3;M.heights[thrower()]=M.arc;renderHud();}else if(k==='f')flipSide();else if((k===' '||k==='enter')&&['summary','over'].includes(M.phase)){
+  e.preventDefault();($('next-fight')||$('go'))?.click();
+ }
 });
 // The free end droops in calm air; stronger wind extends it and tightens the ripples.
 function animatePennant(seconds) {
@@ -1020,10 +1284,7 @@ function animatePennant(seconds) {
 // ---------- loop ----------
 const clock = new THREE.Clock();
 let acc = 0, time = 0;
-function frame() {
-  const dt = Math.min(clock.getDelta(), 0.05);
-  if(M.paused){renderer.render(scene,camera);requestAnimationFrame(frame);return;}
-  time += dt;
+function stepMatch(dt) {
   for(const timer of [...gameTimers]){timer.left-=dt*1000;if(timer.left<=0){gameTimers.delete(timer);timer.fn();}}
   if (M.phase === 'cpu') {
     const c = M.cpu; c.t += dt;
@@ -1034,11 +1295,24 @@ function frame() {
   acc += dt;
   while (acc >= 1 / 240) {
     acc -= 1 / 240;
-    for (const b of bags) if (b.state !== 'in' && b.state !== 'removed' && !(b.state === 'grass' && !b.dead) && b.state !== 'board') step(b, 1 / 240);
+    for (const b of bags) if (b.state !== 'in' && b.state !== 'removed' && !(b.state === 'grass' && !b.dead) && b.state !== 'board') {
+      // Only the live simulation produces audio. Calibration and CPU probes stay silent.
+      const event=step(b, 1 / 240);
+      if(event==='land')effects.play('board');
+      else if(event==='ground')effects.play('grass');
+      else if(event==='hole')effects.play('hole');
+    }
     collide(bags);
   }
   if (M.phase === 'flying' && M.active && settled()) afterThrow();
   if (M.phase === 'settle' && settled()) scoreInning();
+}
+function frame() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if(M.paused){renderer.render(scene,camera);requestAnimationFrame(frame);return;}
+  if(!reducedMotion.matches) time += dt;
+  stepMatch(dt);
+  updateCoach(dt);
   for (const b of bags) {
     const m = b.mesh; m.position.copy(b.p);
     if (b.state === 'fly') {
@@ -1082,6 +1356,7 @@ if (POSTER) {
   M.phase = 'poster'; M.scores = [17, 12]; M.inning = 6; renderHud();
   for (const el of [$('bag-drawer')]) el.style.display = 'none';
 } else {showMenu();}
+$('boot').hidden=true;
 requestAnimationFrame(frame);
 
 window.__game = {

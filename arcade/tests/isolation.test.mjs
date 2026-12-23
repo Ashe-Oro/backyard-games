@@ -22,7 +22,7 @@ const hashes=sources=>Object.fromEntries([...sources].sort().map(([file,text])=>
 test('arcade packaging cannot mutate web sources or retain stale web output',async()=>{
  const before=await webSources(),site=path.join(arcade,'dist/site');
  await fs.mkdir(site,{recursive:true});await fs.writeFile(path.join(site,'stale-web-file.html'),'not part of the arcade game');
- execFileSync(process.execPath,['build.mjs','--site'],{cwd:arcade,stdio:'pipe'});
+ execFileSync(process.execPath,['build.mjs','--site'],{cwd:arcade,stdio:'inherit'});
  assert.deepEqual(hashes(await webSources()),hashes(before),'The arcade build changed canonical website files');
  await assert.rejects(fs.access(path.join(site,'stale-web-file.html')),{code:'ENOENT'});
  for(const [file,text] of before)assert.doesNotMatch(text,/__arcadeHost|cabinetInput|\/arcade\//,`${file} imports or enables cabinet behavior`);
@@ -31,7 +31,7 @@ test('arcade packaging cannot mutate web sources or retain stale web output',asy
  assert.match(generated,/data-backyard-arcade/);assert.match(generated,/window\.__arcadeHost=/);assert.match(generated,/import\('\/arcade\/controller.js'\)/);
  assert.match(web,/\['PUSH', 'NORMAL', 'KOBE'\]/);assert.match(generated,/\['SLIDER', 'NORMAL', 'KOBE'\]/);
  const yard=await fs.readFile(path.join(site,'yard-games/backyard.js'),'utf8');assert.match(yard,/Arcade beer pong table supplied/);assert.doesNotMatch(yard,/\[-1\.5,propZ\+\.24/);assert.match(before.get('yard-games/backyard.js'),/\[-1\.5,propZ\+\.24/);
- for(const file of ['power-arrow.js','ui.css'])assert.equal(await fs.readFile(path.join(site,'yard-games',file),'utf8'),before.get(path.join('yard-games',file)));
+ for(const file of ['power-arrow.js','ui.css'])assert.equal(await fs.readFile(path.join(site,'yard-games',file),'utf8'),await fs.readFile(path.join(arcade,'cabinet-snapshots/1.0.8/resources-app/dist/site/yard-games',file),'utf8'));
 });
 test('web deployment excludes the entire arcade tree',async()=>{
  const rules=(await fs.readFile(path.join(repo,'.vercelignore'),'utf8')).split(/\r?\n/).map(s=>s.trim()).filter(s=>s&&!s.startsWith('#'));
@@ -47,5 +47,5 @@ test('accidental arcade import rejects before touching web storage or UI',()=>{
  globalThis.document={documentElement:{hasAttribute:()=>false}};
  Object.defineProperty(globalThis,'localStorage',{get(){throw new Error('Touched browser saves');}});
  await assert.rejects(import(${JSON.stringify(controller)}),/require the standalone Cornhole build/);`;
- execFileSync(process.execPath,['--input-type=module','-e',code],{cwd:arcade,stdio:'pipe'});
+ execFileSync(process.execPath,['--input-type=module','-e',code],{cwd:arcade,stdio:'inherit'});
 });

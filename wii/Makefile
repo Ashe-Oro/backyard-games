@@ -39,7 +39,7 @@ ASND_LIBDIR := third_party/asnd-libogc-2.5.0/lib/wii
 PPC_LDFLAGS := $(MACHDEP) -L$(ASND_LIBDIR) -L$(DEVKITPRO)/libogc/lib/wii -Wl,-Map,build/wii/boot.map
 PPC_LIBS := -lfat -lmad -lasnd -lwiiuse -lbte -logc -lm
 WII_SRC := $(GAME_CORE) $(INPUT_CORE) source/wii/input_wpad.c source/wii/gfx.c source/wii/scene.c \
-	source/wii/hud.c source/wii/party_draw.c source/wii/music_wii.c source/wii/main.c build/gen/win_table.c
+	source/wii/hud.c source/wii/party_draw.c source/wii/music_wii.c source/wii/save_file.c source/wii/main.c build/gen/win_table.c
 WII_OBJ := $(patsubst %.c,build/wii/%.o,$(notdir $(WII_SRC)))
 vpath %.c source/core source/wii build/gen
 
@@ -97,12 +97,13 @@ soak: $(WII_SRC)
 	$(ELF2DOL) build/soak/boot-soak.elf build/soak/boot-soak.dol
 
 # ---------------- host tests ----------------
-host-test: build/input-test build/throw-test build/wpad-test build/physics-probe build/game-test build/party-test check-generated
+host-test: build/input-test build/throw-test build/wpad-test build/physics-probe build/game-test build/save-test build/party-test check-generated
 	./build/input-test
 	./build/throw-test
 	./build/wpad-test
 	$(NODE) tests/physics_golden.mjs build/physics-probe
 	./build/game-test
+	./build/save-test
 	./build/party-test
 	./tools/check-no-ir.sh
 
@@ -125,6 +126,10 @@ build/physics-probe: tests/physics_probe.c source/core/physics.c source/core/rng
 build/game-test: tests/game_test.c tests/bowling_trace.h $(GAME_CORE) $(INPUT_CORE) $(CORE_HEADERS)
 	@mkdir -p build
 	$(HOST_CC) $(HOST_CFLAGS) -DBYC_VERSION=\"$(VERSION)\" -Isource/core tests/game_test.c $(GAME_CORE) $(INPUT_CORE) -lm -o $@
+
+build/save-test: tests/save_file_test.c source/wii/save_file.c source/wii/save_file.h source/core/save.c source/core/swing.c $(CORE_HEADERS)
+	@mkdir -p build
+	$(HOST_CC) $(HOST_CFLAGS) -Isource/core tests/save_file_test.c source/core/save.c source/core/swing.c -lm -o $@
 
 build/party-test: tests/party_test.c source/core/party.c source/core/rng.c $(CORE_HEADERS)
 	@mkdir -p build

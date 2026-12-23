@@ -153,8 +153,45 @@ static void test_career(void) {
     CHECK(game.ui == UI_CHAMPION, "trophy screen");
     game_menu_select(&game, MI_NEW_CAREER);
     CHECK(game.ui == UI_CONFIRM_NEW_CAREER, "NEW CAREER asks to confirm");
+    event(INPUT_BACK, 0);
+    CHECK(game.ui == UI_CHAMPION && game.fight == 8 && game.wins == 9, "cancel keeps the trophy and progress");
+    game_menu_select(&game, MI_NEW_CAREER);
     game_menu_select(&game, MI_YES);
     CHECK(game.fight == 0 && game.wins == 0 && game.save.career_fight == 0, "NEW CAREER resets to 0/0 and saves");
+}
+
+static void test_scouting(void) {
+    static const int tiers[][2] = BYC_WIND_TIERS;
+    for (int i = 0; i < BYC_RIVALS; i++) {
+        const Rival *r = &byc_roster[i];
+        const int *tier = tiers[r->circuit];
+        char label[64], range[32];
+        game_rival_conditions(r, label, sizeof label);
+        snprintf(range, sizeof range, "%d-%d MPH", tier[0], tier[0] + tier[1] - 1);
+        CHECK(strstr(label, range) && strlen(game_rival_tip(i)) <= 48, "rival %d wind range and tip fit the intro card", i);
+        for (unsigned seed = 0; seed < 5; seed++) {
+            boot(seed, NULL); game.fight = i;
+            game_start(&game, false, true, true);
+            CHECK(game.wind.mph >= tier[0] && game.wind.mph < tier[0] + tier[1],
+                  "rival %d first round %.0f mph fits %s", i, game.wind.mph, label);
+        }
+        if (i == 0) {
+            cpu_plan_begin(&game.plan, r, NULL, 0, game.scores, &game.wind);
+            CHECK(game.plan.arc == ARC_NORMAL && game.plan.side == SIDE_SLICK && strstr(label, "NORMAL / SLICK"),
+                  "Steve's card matches his actual opener");
+        }
+    }
+    game.winner = 0; game.fight = 7;
+    CHECK(!strcmp(game_career_note(&game), "Next rival unlocked!"), "ordinary win unlocks a rival");
+    game.fight = 8;
+    CHECK(!strcmp(game_career_note(&game), "All eight rivals defeated!"), "championship offers no ninth rival");
+    game.fight = 0; game_start(&game, false, true, true); game.first = 0; frames(60);
+    CHECK(game_throw(&game, .2, 0, 0), "short throw launches");
+    for (int i = 0; i < 500 && game.phase == PH_FLYING; i++) frames(1);
+    game.winner = 1;
+    CHECK(strstr(game_career_note(&game), "Short throw"), "loss tip remembers the player's miss");
+    game_start(&game, false, true, true);
+    CHECK(!game.last_miss_tip, "retry forgets last match's misses");
 }
 
 static Bag placed(int team, double x, double z) {
@@ -195,6 +232,35 @@ static void test_scoring(void) {
     Bag in2 = placed(1, 0, hz); in2.state = BAG_IN; game.bags[game.nbags++] = in2;
     game.k = 8; game.phase = PH_SETTLE; frames(5);
     CHECK(game.phase == PH_OVER && game.winner == 1 && game.scores[1] == 22, "a net score crossing 21 ends the match (%d)", game.scores[1]);
+}
+
+static void test_knock_callouts(void) {
+    static const struct {
+        int thrower;
+        BagState red, blue, thrown;
+        const char *headline, *delta;
+    } cases[] = {
+        {1, BAG_IN, BAG_BOARD, BAG_BOARD, "KNOCKED IN!", "ROUND  RED +2  BLUE +1"},
+        {0, BAG_IN, BAG_BOARD, BAG_BOARD, "KNOCKED IN!", "ROUND  RED +3  BLUE +0"},
+        {0, BAG_IN, BAG_GRASS, BAG_GRASS, "KNOCKED IN & OFF", "ROUND  RED +2  BLUE -1"},
+        {1, BAG_GRASS, BAG_BOARD, BAG_IN, "KNOCKED OFF!", "ROUND  RED -1  BLUE +3"}
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        boot(32, NULL); game_start(&game, false, false, false);
+        game.first = cases[i].thrower;
+        game.bags[game.nbags++] = placed(0, -.2, -.6);
+        game.bags[game.nbags++] = placed(1, .2, -.6);
+        frames(60);
+        CHECK(game.live.pts[0] == 1 && game.live.pts[1] == 1 && game_throw(&game, .6, 0, 0),
+              "launch into an even round");
+        game.bags[0].state = cases[i].red;
+        game.bags[1].state = cases[i].blue;
+        game.bags[2] = placed(game.first, 0, -.3);
+        game.bags[2].state = cases[i].thrown;
+        frames(60);
+        CHECK(game.msg_on && !strcmp(game.msg_big, cases[i].headline) && !strcmp(game.msg_small, cases[i].delta),
+              "settled callout %s / %s", game.msg_big, game.msg_small);
+    }
 }
 
 static void test_wind_policy(void) {
@@ -542,6 +608,42 @@ static void finish_round(void) {
         frames(1);
     }
 }
+static void test_wind_changes(void) {
+    for (int mode = 0; mode < 3; mode++) {
+        bool practice = mode == 1, career = mode == 2;
+        SaveData s; save_defaults(&s); s.wind_on = true;
+        boot(54, &s);
+        game_start(&game, practice, career, career);
+        game.first = 0; frames(60);
+        Wind initial = game.wind;
+        CHECK(initial.mph > 0 && game_throw(&game, .67, 0, 0), "windy throw launches in mode %d", mode);
+        Bag control = game.bags[0];
+        for (int i = 0; i < 1000 && !bags_settled(&control, 1); i++) physics_substep(&control, 1, &initial);
+        for (int i = 0; i < 3; i++) {
+            frames(8);
+            event(INPUT_PAUSE, 0); game_menu_select(&game, MI_SETTINGS);
+            game_menu_select(&game, MI_WIND);
+            CHECK(game.phase == PH_FLYING && game.wind.x == initial.x && game.wind.z == initial.z &&
+                  game.wind.mph == initial.mph && game.wind.angle == initial.angle,
+                  "setting leaves shot unchanged in mode %d, pause %d", mode, i);
+            event(INPUT_BACK, 0); event(INPUT_BACK, 0);
+        }
+        for (int i = 0; game.phase == PH_FLYING && i < 500; i++) frames(1);
+        CHECK(game.bags[0].state == control.state && game.bags[0].p.x == control.p.x && game.bags[0].p.z == control.p.z,
+              "toggled flight matches an uninterrupted replay in mode %d", mode);
+        frames(50);
+        if (practice) {
+            CHECK(game.wind.mph == 0, "practice preference applies at the next bag");
+            continue;
+        }
+        CHECK(game.wind.x == initial.x && game.wind.z == initial.z, "both players have identical conditions");
+        finish_round();
+        CHECK(game.ui == UI_SUMMARY && game.wind.x == initial.x && !game.save.wind_on, "one wind for all eight bags");
+        game_menu_select(&game, MI_NEXT);
+        CHECK(career ? game.wind.mph >= 4 && game.wind.mph <= 6 : game.wind.mph == 0,
+              "next round honors casual preference or tournament tier");
+    }
+}
 static void test_pause_on_summary(void) {
     /* WG-2: HOME on the round summary, then RESUME, must bring NEXT ROUND back. */
     boot(111, NULL); game_menu_select(&game, MI_OK);
@@ -615,12 +717,15 @@ static void test_unlimited_practice(void) {
     practice_ready(121);
     const int total = 1500;
     int throws = 0, guard = 0, refused = 0, max_cap = 0, holed = 0, lost = 0, compactions = 0, last_banked = 0;
+    int stale = 0;
     while (throws < total && guard++ < total * 900) {
         if (game.phase == PH_AIM) {
             CHECK(game.ui == UI_NONE, "practice never opens a forced panel (throw %d, ui %d)", throws, game.ui);
             /* mostly board shots (they stay), with grounders and long misses (they are removed) mixed in */
             double p = throws % 8 == 3 ? 0.25 : throws % 8 == 6 ? 0.95 : 0.66 + (rng_next(&game.rng) - .5) * 0.08;
             if (game_throw(&game, p, (rng_next(&game.rng) - .5) * 0.05, 0)) throws++; else refused++;
+            for (int i = 0; i < game.nbags; i++)
+                stale += game.bags[i].state == BAG_IN || game.bags[i].state == BAG_REMOVED;
         }
         if (game.bag_cap > max_cap) max_cap = game.bag_cap;
         frames(1);
@@ -642,6 +747,7 @@ static void test_unlimited_practice(void) {
         on_board += st == BAG_BOARD && !game.bags[i].dead;
     }
     CHECK(visible > 256, "more than 256 bags are still lying in the yard (%d)", visible);
+    CHECK(stale == 0, "no invisible bags from prior throws remain at release");
     CHECK(game.nbags > 256 && game.bag_cap >= game.nbags, "storage grew past the old 256 cap (%d bags, cap %d)", game.nbags, game.bag_cap);
     CHECK(compactions > 0 && lost == 0, "holed bags were compacted out of the list %d times and none was lost", compactions);
     CHECK(holed >= game.practice_in && holed == game.banked.in_c[0] + in_list, "holed total covers thrown-in and knocked-in bags (%d >= %d)", holed, game.practice_in);
@@ -668,7 +774,7 @@ static void test_unlimited_practice(void) {
         frames(1);
     }
     CHECK(throws == 400 && kept == 400, "with memory capped, 400 grounders still play: gone bags are reused, visible ones never dropped (%d/%d)", kept, throws);
-    CHECK(game.nbags <= game.bag_cap_limit, "stayed inside the fixed block (%d)", game.nbags);
+    CHECK(game.nbags == 1, "grounders never accumulate between throws (%d retained)", game.nbags);
 }
 
 /* Physical reports through the real input and game update routes. */
@@ -676,7 +782,6 @@ typedef struct { bool live_seen, thrown; double live_yaw, live_power, live_x, ya
 
 static SwingSeen drive_bowling_channel(unsigned ch, const BowlingTrace *trace, double release_pitch, uint32_t noise, Bag *launch) {
     SwingSeen seen={0};
-    int bags=game.nbags;
     double release=bowling_release(trace);
     for (unsigned tick=0;tick<=3000;tick+=10) {
         double seconds=tick/1000.0;
@@ -690,8 +795,8 @@ static SwingSeen drive_bowling_channel(unsigned ch, const BowlingTrace *trace, d
         InputSample report={.motion={.ms=(now_ms+=10),.g=g,.accel_valid=true},
             .buttons=buttons,.buttons_valid=true};
         input_feed(&input,ch,&report); drain();
-        if (game.nbags==bags+1) {
-            const Bag *b=&game.bags[game.nbags-1];
+        if (game.phase==PH_FLYING && game.active>=0) {
+            const Bag *b=&game.bags[game.active];
             if (launch) *launch=*b;
             seen.thrown=true;
             seen.yaw=game.arrow_yaw; seen.power=game.arrow_power; seen.bag_yaw=atan2(b->v.x,-b->v.z);
@@ -1009,29 +1114,43 @@ static void test_practice_boot_ignores_stale_b(void) {
     }
 }
 static void test_practice_cancel_and_retry(void) {
-    practice_ready(143);
-    for (int gesture=0;gesture<4;gesture++) {
+    static const char *const tips[SWING_REJECT_COUNT] = {
+        NULL, "Hold B and swing back and forth", "Finish the forward swing", "Release B a little later",
+        "Swing forward more firmly", "Release B a little sooner", "Remote signal lost. Release B"
+    };
+    for (SwingReject reason=SWING_REJECT_NO_SWING;reason<SWING_REJECT_COUNT;reason++) {
+        practice_ready(143);
         BowlingTrace trace=bowling_trace();
-        trace.still=gesture==0;
-        trace.release_going_back=gesture==1;
+        trace.still=reason==SWING_REJECT_NO_SWING;
+        trace.release_going_back=reason==SWING_REJECT_BACKSWING;
         trace.release_deg=-20;
-        if (gesture==3) {
+        if (reason==SWING_REJECT_TOO_WEAK) {
             trace.back_deg=-35; trace.forward_deg=35; trace.forward_s=1.32;
             trace.release_deg=15;
         }
-        SwingSeen rejected=drive_bowling(&trace,NAN,0,NULL);
-        SwingReject reason=gesture==0 ? SWING_REJECT_NO_SWING :
-            gesture==1 ? SWING_REJECT_BACKSWING : gesture==2 ? SWING_REJECT_BEFORE_BOTTOM : SWING_REJECT_TOO_WEAK;
-        CHECK(!rejected.thrown && input.detector.last_reject==reason,
-              "gesture %d rejected with reason %d",gesture,input.detector.last_reject);
-        CHECK(input.detector.phase==SWING_READY,"gesture %d returns to READY",gesture);
-        CHECK(game.phase==PH_AIM && game.nbags==0 && game.practice_throws==0,
-              "gesture %d keeps the practice bag and the throw count",gesture);
+        if (reason==SWING_REJECT_TOO_LATE) trace.release_s=2.75;
+        if (reason==SWING_REJECT_REPORT_GAP) {
+            feed_still(0,false); frames(1); feed_still(0,true);
+            input_report_loss(&input); drain();
+        } else CHECK(!drive_bowling(&trace,NAN,0,NULL).thrown, "gesture %d rejected",reason);
+        CHECK(input.detector.last_reject==reason && input.detector.phase==SWING_READY,
+              "gesture %d returns to READY with reason %d",reason,input.detector.last_reject);
+        CHECK(!input.debug_visible && game.msg_on && !strcmp(game.msg_big,"TRY AGAIN") &&
+              !strcmp(game.msg_small,tips[reason]), "HUD shows the correction for gesture %d",reason);
+        CHECK(game.phase==PH_AIM && game.nbags==0 && game.practice_throws==0 && !game.k && !game.last_shot,
+              "gesture %d keeps the practice bag and the throw count",reason);
+        CHECK(bowling_swing(.45,0,true).thrown && game.phase == PH_FLYING && !game.msg_on, "immediate retry clears the tip");
+        frames(300);
+        CHECK(game.practice_throws == 1 && !game.msg_on, "only the valid swing counts and no tip repeats");
     }
-    SwingSeen toss=bowling_swing(.45,0,true);
-    CHECK(toss.thrown && game.phase == PH_FLYING, "the next forward swing launches on B-up");
-    frames(300);
-    CHECK(game.practice_throws == 1, "only the forward swing counts");
+    /* Expiring a pending B-up with no follow-up reports must also give feedback once. */
+    practice_ready(144);
+    input.detector.phase=SWING_RESOLVE;
+    input.detector.release_ms=now_ms;
+    frames(10);
+    CHECK(game.msg_on && !strcmp(game.msg_small,tips[SWING_REJECT_BEFORE_BOTTOM]), "timeout shows early-release tip");
+    frames(150);
+    CHECK(!game.msg_on && !game.nbags, "timeout does not repeat during idle frames");
 }
 /* The throw-type picker through the real input layer: D-pad DOWN twice (SLIDER), then UP h times. */
 static void pick_height(int h) {
@@ -1357,12 +1476,28 @@ static void test_bag_projection(void) {
     double main_f = 1 / tan(VIEW_FOV_DEG * BYC_PI / 360);
     for (int wide = 0; wide < 2; wide++) {
         double aspect = wide ? 16.0 / 9 : 4.0 / 3;
-        for (int stance = -1; stance <= 1; stance += 2) for (int dip = 0; dip < 2; dip++) {
+        const char *s = wide ? input_help_text : input_help_compact;
+        size_t columns = 0;
+        while (*s) {
+            const char *end = strstr(s, " | ");
+            size_t n = end ? (size_t)(end - s) : strlen(s);
+            if (n > columns) columns = n;
+            if (!end) break;
+            s = end + 3;
+        }
+        double help_right = GAME_HELP_X + 12 + 8 * columns;
+        for (int stance = -1; stance <= 1; stance++) for (int dip = 0; dip < 2; dip++) {
             Vec3 center = view_held_bag_center(stance * SWING_STEP_CLAMP, dip);
             Vec3 eye = bag_eye_position(center, VIEW_EYE_Y, VIEW_EYE_Z, VIEW_AT_Y, VIEW_AT_Z);
             ViewBounds bounds = {0};
             CHECK(view_bag_bounds(eye, 1, VIEW_NEAR, main_f / aspect, main_f, &bounds),
                   "held bag center projects into the main view");
+            CHECK((1 + bounds.left) * view_ui_width(aspect) / 2 > help_right &&
+                  (1 - bounds.bottom) * VIEW_H / 2 < GAME_STATUS_Y - 2,
+                  "help and status clear the held bag at stance %d, dip %d, wide %d", stance, dip, wide);
+            ArrowShape arrow;
+            CHECK(arrow_shape(stance * SWING_STEP_CLAMP, -BYC_AIM_MAX, SWING_POWER_CAP, aspect, &arrow) &&
+                  fmin(arrow.ox, arrow.ex) - 8 > help_right, "help clears the leftmost shaft and tip");
             CHECK((bounds.top - bounds.bottom) * VIEW_H / 2 < 45 &&
                   (bounds.right - bounds.left) * view_ui_width(aspect) / 2 < 45,
                   "held bag scissor stays compact");
@@ -1571,7 +1706,9 @@ int main(void) {
     test_practice_boot_ignores_stale_b();
     test_save_roundtrip();
     test_scoring();
+    test_knock_callouts();
     test_wind_policy();
+    test_wind_changes();
     test_human_throw_straight_from_stance();
     test_pause_and_disconnect();
     test_handedness_and_settings();
@@ -1582,6 +1719,7 @@ int main(void) {
     test_practice();
     test_two_player_soak();
     test_career();
+    test_scouting();
     test_clear_board_any_phase();
     test_pause_on_summary();
     test_combined_arrow();

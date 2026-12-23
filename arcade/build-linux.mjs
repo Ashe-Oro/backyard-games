@@ -9,17 +9,14 @@ import {downloadArtifact} from '@electron/get';
 import extract from 'extract-zip';
 import yazl from 'yazl';
 const root=path.dirname(fileURLToPath(import.meta.url));
-execFileSync(process.execPath,['build.mjs','--site'],{cwd:root,stdio:'inherit'});
+import {stageApp} from './release.mjs';
 const pkg=JSON.parse(await fs.readFile(path.join(root,'package.json')));
 const dist=path.join(root,'dist'),target=path.join(dist,'BackyardCornhole-linux'),cache=path.join(root,'.cache');
 await fs.mkdir(cache,{recursive:true});
 const runtime=await downloadArtifact({version:pkg.devDependencies.electron,artifactName:'electron',platform:'linux',arch:'x64',cacheRoot:cache});
 await fs.rm(target,{recursive:true,force:true});await fs.mkdir(target,{recursive:true});await extract(runtime,{dir:target});
-const app=path.join(target,'resources/app');await fs.mkdir(path.join(app,'dist'),{recursive:true});
-await fs.copyFile(path.join(root,'main.cjs'),path.join(app,'main.cjs'));
-for(const file of ['preload.cjs','cabinet-input.py','music-library.cjs','release-exit-keys.py'])await fs.copyFile(path.join(root,file),path.join(app,file));
-await fs.writeFile(path.join(app,'package.json'),JSON.stringify({name:pkg.name,version:pkg.version,main:'main.cjs'}));
-await fs.cp(path.join(dist,'site'),path.join(app,'dist/site'),{recursive:true});
+const app=path.join(target,'resources/app');
+await stageApp(app);
 // Batocera 42 has GTK/NSS/OpenGL, but does not ship this Electron-linked library.
 // Bundle it privately, including its license; do not alter system libraries.
 const cupsName='libcups2_2.4.2-3+deb12u9_amd64.deb';
