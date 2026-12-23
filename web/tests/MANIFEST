@@ -29,8 +29,10 @@ modern     beer_pong_swat_ai_check.mjs
 modern     beer_pong_tournament_check.mjs
 modern     beer_pong_tournament_ui_check.cjs
 modern     cornhole_challenge_check.cjs
+modern     cornhole_coach_check.mjs
 modern     cornhole_controls_check.mjs
 modern     cornhole_game_check.mjs
+modern     cornhole_hud_check.cjs
 modern     cornhole_reach_check.cjs
 modern     cornhole_sfx_check.mjs
 modern     cornhole_mobile_options_check.cjs

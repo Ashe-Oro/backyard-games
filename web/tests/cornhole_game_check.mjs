@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import * as controls from '../cornhole/controls.mjs';
+import {createCoach} from '../cornhole/coach.mjs';
 import reach from './support/cornhole-reach.cjs';
 
 const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
@@ -27,7 +28,7 @@ class Element extends EventTarget {
 const nodes={},el=id=>nodes[id]??=new Element();
 const document=Object.assign(new Element(),{getElementById:el,documentElement:new Element(),createElement:()=>new Element(),querySelectorAll:()=>[]});
 const window=new EventTarget(),sounds=[],saved=new Map();
-const host={...controls,document,window,location:{search:''},localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)},
+const host={...controls,createCoach,document,window,location:{search:''},localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)},
  THREE:{...three,WebGLRenderer:class {shadowMap={};setPixelRatio(){} setSize(){} }},
  createEffects:()=>({play:name=>sounds.push(name),volume:.6,unlock:noop}),createBackyard:noop,createWindStreaks:()=>({}),
  matchMedia:()=>new EventTarget(),requestAnimationFrame:noop,addEventListener:window.addEventListener.bind(window),

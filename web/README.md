@@ -93,6 +93,8 @@ Matches share one crosswind for both players throughout a round. The next round 
 
 Cornhole wind also drives faint world-space gust streaks (`cornhole/wind-streaks.js`). Density, length, speed and opacity scale with strength; calm weather and reduced-motion preferences hide them, and pausing freezes them. A separate seed and one draw call keep the effect independent of gameplay.
 
+Cornhole coaching rules live in `cornhole/coach.mjs`: a card appears after one calm second, steps aside after 20, shows at most three times per visit, and returns after three failed presses. A completed throw is stored in `backyard-cornhole-throw-learned`. Check with `tests/cornhole_coach_check.mjs` and `tests/cornhole_hud_check.cjs`.
+
 Cornhole mobile bag choices start collapsed as a compact bottom-left button. Expanded choices open below the score area, with 44px targets; Pause provides menu access. Mobile starts compact and remembers its own choice separately from desktop. Game document entry assets use root-relative paths so clean and trailing-slash routes both load. Check with `tests/game_route_check.cjs` and `tests/cornhole_mobile_options_check.cjs`.
 
 Shot-strength feedback uses only the colored arrow in every game. Post-throw strength/direction coaching boxes are removed; scoring and round messages remain.
